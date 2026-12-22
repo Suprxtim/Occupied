@@ -111,9 +111,9 @@ export function quickVerdict(approach, stage = 'showering', personality = 'distr
   }
   return { approach: 'other', reaction: 'refuse', reply: 'Tell me what you actually need out there!', wit: 0, vibe: 'unimpressed', mode: 'local' };
 }
-export const ROUND_LIMIT = 35;
-export const MAX_ROUND = 45;
-export const OCCUPANT_BASE = 48;
+export const ROUND_LIMIT = 55;
+export const MAX_ROUND = 65; // Kept below OCCUPANT_BASE (68) so holding alone still loses.
+export const OCCUPANT_BASE = 68;
 export const KNOCK_COOLDOWN = 2;
 export const PROP_BUDGET = 2;
 export const TRAIT_POOL = ['urgent', 'compromise', 'activity', 'humor', 'bluff'];
@@ -128,6 +128,30 @@ export const CRISIS_EVENTS = {
   speaker: { id: 'speaker', icon: '📣', prompt: '“My Bluetooth speaker is outside—do NOT play an alarm!”', actionLabel: 'Blast Alarm!', duration: 7, solvedSaved: 11, solvedPatience: -6, missedPenalty: 6, solvedLine: 'WHOA TURN IT OFF! I am coming out!', missedLine: 'Phew, thought you were going to blast it.' },
 };
 const pickRandom = list => list[Math.floor(Math.random() * list.length)];
+const sanitizeField = (value, maxLen, fallbackValue = '') => {
+  if (typeof value !== 'string') return fallbackValue;
+  const cleaned = value.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, maxLen);
+  return cleaned || fallbackValue;
+};
+const WEAKNESS_CLUES = {
+  urgent: '“Ugh, if someone actually has an emergency I feel terrible…”',
+  compromise: '“I would literally give up this mirror for a decent snack trade.”',
+  activity: '“Honestly I could totally do this outside, I just hate admitting it.”',
+  humor: '“Nothing breaks my concentration faster than someone being actually funny.”',
+  bluff: '“Wait—did I leave something important happening out in the hallway?”',
+};
+const PEEVE_CLUES = {
+  urgent: '“I hate when people whine about how urgent it is. Everybody waits!”',
+  compromise: '“Do not try to bribe me with weird chores. Drives me crazy.”',
+  activity: '“If one more person tells me to go use the living room I swear…”',
+  humor: '“Ugh, I am NOT in the mood for hallway stand-up comedy today.”',
+  bluff: '“People always lie about stuff happening outside. Instant mood killer.”',
+};
+const STAGE_CLUES = {
+  showering: ['*Aggressive singing slightly off-key*', '*Shampoo bottle hits the tub floor — thud!*', '*Shower water hisses loudly*'],
+  getting_ready: ['*Hair dryer blasts, then clicks off*', '*Aggressive flossing noises*', '*Cabinet door slams shut*'],
+  scrolling: ['*Muffled short-video audio loops three times*', '*Snort-laugh echoes from behind the door*', '*Tiny sigh, then another reel starts*'],
+};
 export function createGame(emergency = 'pee', personality = 'distracted', options = {}) {
   const weakness = TRAIT_POOL.includes(options.weakness)
     ? options.weakness
@@ -139,12 +163,15 @@ export function createGame(emergency = 'pee', personality = 'distracted', option
   const crisisType = Object.hasOwn(CRISIS_EVENTS, options.crisisType)
     ? options.crisisType
     : pickRandom(crisisKeys);
+  const roommateName = sanitizeField(options.roommateName, 20, 'Rohan');
+  const habit = sanitizeField(options.habit, 60, '');
   return {
-    emergency, personality, elapsed: 0, remaining: OCCUPANT_BASE, urgency: 0, patience: 70, messages: 3, requests: 0,
+    emergency, personality, roommateName, habit, cluesHeard: 0,
+    elapsed: 0, remaining: OCCUPANT_BASE, urgency: 0, patience: 70, messages: 3, requests: 0,
     saved: 0, loudUses: 0, lastKnock: -100, angry: false, heard: false, approaches: [], history: [], highlight: null, status: 'playing',
     holding: false,
     surge: null,
-    nextSurgeAt: Number.isFinite(options.surgeAt) ? options.surgeAt : (emergency === 'poop' ? 5 : 6),
+    nextSurgeAt: Number.isFinite(options.surgeAt) ? options.surgeAt : (emergency === 'poop' ? 10 : 12),
     surgesCleared: 0,
     surgesMissed: 0,
     propsUsed: {},
@@ -153,13 +180,13 @@ export function createGame(emergency = 'pee', personality = 'distracted', option
     peeve,
     traitRevealed: { weakness: false, peeve: false },
     crisisType,
-    crisisAt: Number.isFinite(options.crisisAt) ? options.crisisAt : 8,
+    crisisAt: Number.isFinite(options.crisisAt) ? options.crisisAt : 22,
     event: null,
     eventOutcome: 'pending',
     eventsQueue: [],
   };
 }
-export function stageOf(g) { return g.remaining > 30 ? 'showering' : g.remaining > 14 ? 'getting_ready' : 'scrolling'; }
+export function stageOf(g) { return g.remaining > 45 ? 'showering' : g.remaining > 22 ? 'getting_ready' : 'scrolling'; }
 export function urgencyDisplay(g) {
   return {
     percent: Math.min(100, Math.round(g.urgency)),
@@ -192,7 +219,7 @@ export function tick(g, seconds) {
   while (left > 1e-9 && g.status === 'playing') {
     const dt = Math.min(0.1, left);
     left = Math.max(0, left - dt);
-    if (!g.surge && g.elapsed + 1e-9 >= g.nextSurgeAt) {
+    if (!g.surge && !g.event && g.elapsed + 1e-9 >= g.nextSurgeAt) {
       const duration = g.emergency === 'poop' ? 4.2 : 4.5;
       const labels = g.emergency === 'poop'
         ? ['Cramp wave! Hold it!', 'Code brown tremor!', 'Emergency clench!']
@@ -205,6 +232,8 @@ export function tick(g, seconds) {
         label: labels[g.surgesCleared % labels.length],
       };
       g.eventsQueue.push({ type: 'surge_start', label: g.surge.label });
+    } else if (!g.surge && g.event && g.elapsed + 1e-9 >= g.nextSurgeAt) {
+      g.nextSurgeAt = g.elapsed + 4;
     }
     let rate = baseRate;
     if (g.surge?.active) {
@@ -219,20 +248,20 @@ export function tick(g, seconds) {
         g.surge = null;
         g.surgesCleared++;
         g.urgency = Math.max(0, g.urgency - 6);
-        g.nextSurgeAt = g.elapsed + 7;
+        g.nextSurgeAt = g.elapsed + 14;
         g.eventsQueue.push({ type: 'surge_clear', relief: 6 });
       } else if (g.surge.remaining <= 0) {
         g.surge = null;
         g.surgesMissed++;
         g.urgency = Math.min(100, g.urgency + 5);
-        g.nextSurgeAt = g.elapsed + 7;
+        g.nextSurgeAt = g.elapsed + 14;
         g.eventsQueue.push({ type: 'surge_miss', spike: 5 });
       }
     }
     g.elapsed += dt;
     g.remaining = Math.max(0, g.remaining - dt);
     g.urgency = Math.min(100, g.urgency + rate * dt);
-    if (g.eventOutcome === 'pending' && !g.event && g.elapsed + 1e-9 >= g.crisisAt && g.remaining > 10 && g.urgency < 88) {
+    if (g.eventOutcome === 'pending' && !g.event && !g.surge && g.elapsed + 1e-9 >= g.crisisAt && g.remaining > 10 && g.urgency < 88) {
       const tpl = CRISIS_EVENTS[g.crisisType] || CRISIS_EVENTS.tp;
       g.event = { ...tpl, remaining: tpl.duration };
       g.eventsQueue.push({ type: 'crisis_start', event: { ...g.event } });
@@ -263,6 +292,33 @@ export function waitBeat(g) {
     if (g.surge?.active || g.event || stageOf(g) !== stage) break;
   }
   return g.elapsed - start;
+}
+export function listenAtDoor(g) {
+  if (g.status !== 'playing' || g.surge?.active || g.event) {
+    return { advanced: 0, clue: '', hinted: null };
+  }
+  const start = g.elapsed;
+  const stage = stageOf(g);
+  while (g.elapsed - start < 2.5 - 1e-9 && g.status === 'playing') {
+    tick(g, Math.min(0.1, 2.5 - (g.elapsed - start)));
+    if (g.surge?.active || g.event || stageOf(g) !== stage) break;
+  }
+  const advanced = g.elapsed - start;
+  const heard = g.cluesHeard || 0;
+  let clue = '';
+  let hinted = 'flavor';
+  if (heard === 0) {
+    hinted = 'weakness';
+    clue = WEAKNESS_CLUES[g.weakness] || WEAKNESS_CLUES.compromise;
+  } else if (heard === 1) {
+    hinted = 'peeve';
+    clue = PEEVE_CLUES[g.peeve] || PEEVE_CLUES.urgent;
+  } else {
+    const pool = STAGE_CLUES[stageOf(g)] || STAGE_CLUES.scrolling;
+    clue = pool[(heard - 2) % pool.length];
+  }
+  g.cluesHeard = heard + 1;
+  return { advanced, clue, hinted };
 }
 export function useProp(g, propId) {
   if (g.status !== 'playing' || !Object.hasOwn(HALLWAY_PROPS, propId) || g.propsUsed?.[propId] || Object.keys(g.propsUsed || {}).length >= PROP_BUDGET) {
@@ -501,4 +557,14 @@ export function rankOf(g) {
   if (g.status !== 'won') return 'F';
   const s = score(g);
   return s >= 1000 ? 'S' : s >= 750 ? 'A' : s >= 500 ? 'B' : 'C';
+}
+export function nicknameOf(g) {
+  if (g.status !== 'won') return 'The Unfortunate';
+  if (g.propsUsed?.router && g.propHits > 0) return 'The Router Assassin';
+  if (g.propsUsed?.valve && g.propHits > 0) return 'The Cold-Water Menace';
+  if (g.propsUsed?.bell && g.propHits > 0) return 'The Delivery Trickster';
+  if (g.surgesCleared >= 2) return 'Iron Bladder';
+  if (g.patience >= 75) return 'Porcelain Diplomat';
+  if (g.angry) return 'Chaos Negotiator';
+  return 'Hallway Survivor';
 }

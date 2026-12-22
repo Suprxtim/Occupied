@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, tick, knock, negotiate, stageOf, score, rankOf, urgencyDisplay, setHolding, drainEvents, useProp, resolveEvent, waitBeat, MAX_ROUND, ROUND_LIMIT, OCCUPANT_BASE, KNOCK_COOLDOWN, TRAIT_POOL, HALLWAY_PROPS, CRISIS_EVENTS, PERSONALITIES, APPROACHES, VIBES, MEME_PROMPTS, quickVerdict, validVerdict, unavailableReply } from '../public/game.js';
+import { createGame, tick, knock, negotiate, stageOf, score, rankOf, nicknameOf, urgencyDisplay, setHolding, drainEvents, useProp, resolveEvent, waitBeat, listenAtDoor, MAX_ROUND, ROUND_LIMIT, OCCUPANT_BASE, KNOCK_COOLDOWN, PROP_BUDGET, TRAIT_POOL, HALLWAY_PROPS, CRISIS_EVENTS, PERSONALITIES, APPROACHES, VIBES, MEME_PROMPTS, quickVerdict, validVerdict, unavailableReply } from '../public/game.js';
 import handler, { validateInput, fallback, getNegotiation, resetProviderState } from '../api/negotiate.js';
 import statusHandler from '../api/status.js';
 import { NEGOTIATION_TIMING } from '../public/network.js';
 const verdict = (approach, reaction = 'cooperate') => ({ approach, reaction, reply: 'Okay, I will hurry.' });
 const fixedOpts = (extra = {}) => ({ weakness: 'humor', peeve: 'bluff', surgeAt: 99, crisisAt: 99, ...extra });
-test('waiting alone always loses within 35s with time still on the occupant clock', () => {
+test('waiting alone always loses within 55s with time still on the occupant clock', () => {
   const g = createGame('pee', 'distracted', { crisisAt: 99 });
   tick(g, ROUND_LIMIT);
   assert.equal(g.status,'lost');
@@ -23,14 +23,14 @@ test('loud knock spam alone loses and cannot buy more than nine seconds', () => 
 test('urgent request and later relevant request can win without loud knocks', () => {
   const g = createGame('pee', 'distracted', fixedOpts()); knock(g,'gentle');
   assert.equal(negotiate(g,verdict('urgent')).saved,8);
-  tick(g,26); assert.equal(stageOf(g),'scrolling');
+  tick(g,38); assert.equal(stageOf(g),'scrolling');
   assert.equal(negotiate(g,verdict('activity')).saved,16);
   tick(g,10); assert.equal(g.status,'won'); assert.ok(g.elapsed <= ROUND_LIMIT); assert.ok(score(g)>0);
 });
 test('repeated arguments give no additional time and cooperation caps at 24 seconds', () => {
   const g = createGame('pee', 'distracted', fixedOpts()); negotiate(g,verdict('urgent')); const remaining = g.remaining;
   assert.equal(negotiate(g,verdict('urgent')).saved,0); assert.equal(g.remaining,remaining);
-  negotiate(g,verdict('compromise')); tick(g,16); negotiate(g,verdict('activity'));
+  negotiate(g,verdict('compromise')); tick(g,28); negotiate(g,verdict('activity'));
   assert.equal(g.saved,24);
 });
 test('an activity argument during the shower saves nothing', () => {
@@ -257,7 +257,7 @@ test('too-early activity argument during showering does not burn the activity sl
   assert.equal(early.repeated, false);
   assert.ok(!g.approaches.includes('activity'));
 
-  tick(g, 34);
+  tick(g, 47);
   assert.equal(stageOf(g), 'scrolling');
   const later = negotiate(g, verdict('activity'));
   assert.equal(later.saved, 18);
@@ -533,11 +533,25 @@ test('scripted fallback recognizes humor and bluff inputs', () => {
   assert.equal(momText.vibe, 'sus');
 });
 test('v2 constants and randomized traits are distinct and bounded', () => {
-  assert.equal(ROUND_LIMIT, 35);
-  assert.equal(OCCUPANT_BASE, 48);
+  assert.equal(ROUND_LIMIT, 55);
+  assert.equal(MAX_ROUND, 65);
+  assert.equal(OCCUPANT_BASE, 68);
+  assert.ok(OCCUPANT_BASE > MAX_ROUND);
   assert.equal(KNOCK_COOLDOWN, 2);
+  assert.equal(PROP_BUDGET, 2);
   assert.deepEqual(Object.keys(HALLWAY_PROPS), ['valve', 'bell', 'router']);
   assert.deepEqual(Object.keys(CRISIS_EVENTS), ['tp', 'towel', 'speaker']);
+  const peeGame = createGame('pee');
+  const poopGame = createGame('poop');
+  assert.equal(peeGame.nextSurgeAt, 12);
+  assert.equal(poopGame.nextSurgeAt, 10);
+  assert.equal(peeGame.crisisAt, 22);
+  assert.equal(poopGame.crisisAt, 22);
+  assert.equal(peeGame.cluesHeard, 0);
+  assert.equal(stageOf({ remaining: 46 }), 'showering');
+  assert.equal(stageOf({ remaining: 45 }), 'getting_ready');
+  assert.equal(stageOf({ remaining: 23 }), 'getting_ready');
+  assert.equal(stageOf({ remaining: 22 }), 'scrolling');
   for (let i = 0; i < 20; i++) {
     const g = createGame();
     assert.ok(TRAIT_POOL.includes(g.weakness));
@@ -602,7 +616,7 @@ test('hallway props hit in ideal stage, partial/miss otherwise, and enforce 1-us
 
   // Bell ideal in getting_ready (non-territorial vs territorial) and partial in scrolling
   const g2 = createGame('pee', 'considerate', fixedOpts());
-  tick(g2, 20);
+  tick(g2, 25);
   assert.equal(stageOf(g2), 'getting_ready');
   const bellHit = useProp(g2, 'bell');
   assert.equal(bellHit.saved, 9);
@@ -610,25 +624,25 @@ test('hallway props hit in ideal stage, partial/miss otherwise, and enforce 1-us
   const valveLate = useProp(g2, 'valve');
   assert.equal(valveLate.hit, false);
   assert.equal(valveLate.saved, 0);
-  const partialGame = createGame('pee','considerate',fixedOpts()); tick(partialGame,20);
+  const partialGame = createGame('pee','considerate',fixedOpts()); tick(partialGame,25);
   const routerPartial = useProp(partialGame, 'router');
   assert.equal(routerPartial.hit, true);
   assert.equal(routerPartial.saved, 4);
 
   const g3 = createGame('pee', 'territorial', fixedOpts());
-  tick(g3, 20);
+  tick(g3, 25);
   const bellTerr = useProp(g3, 'bell');
   assert.equal(bellTerr.saved, 4);
   assert.equal(bellTerr.patienceDelta, -8);
 
   const g4 = createGame('pee', 'distracted', fixedOpts());
-  g4.remaining = 14;
+  g4.remaining = 22;
   assert.equal(stageOf(g4), 'scrolling');
   const routerCrit = useProp(g4, 'router');
   assert.equal(routerCrit.hit, true);
   assert.equal(routerCrit.saved, 14);
   assert.equal(routerCrit.patienceDelta, -8);
-  const g5 = createGame('pee', 'distracted', fixedOpts()); g5.remaining = 14;
+  const g5 = createGame('pee', 'distracted', fixedOpts()); g5.remaining = 22;
   const bellScroll = useProp(g5, 'bell');
   assert.equal(bellScroll.saved, 6);
   assert.equal(bellScroll.patienceDelta, -5);
@@ -731,4 +745,84 @@ test('validateInput bounds optional v2 trait and activeEvent fields', () => {
   assert.equal(empty.weakness, null);
   assert.equal(empty.peeve, null);
   assert.equal(empty.activeEvent, null);
+});
+test('validateInput accepts and bounds roommateName and habit', () => {
+  const custom = validateInput({
+    message: 'open up!',
+    stage: 'scrolling',
+    personality: 'distracted',
+    roommateName: '  Priya\x00\n' + 'a'.repeat(30),
+    habit: '\t' + 'replays one reel forever '.repeat(5),
+  });
+  assert.equal(custom.roommateName.length, 20);
+  assert.ok(custom.roommateName.startsWith('Priya'));
+  assert.ok(!/[\u0000-\u001F\u007F]/.test(custom.roommateName));
+  assert.equal(custom.habit.length, 60);
+  assert.ok(!/[\u0000-\u001F\u007F]/.test(custom.habit));
+
+  const defaults = validateInput({
+    message: 'hi',
+    stage: 'showering',
+    personality: 'considerate',
+    roommateName: '   ',
+    habit: 12345,
+  });
+  assert.equal(defaults.roommateName, 'Rohan');
+  assert.equal(defaults.habit, '');
+});
+test('createGame sanitizes roommateName and habit cleanly', () => {
+  const def = createGame('pee', 'distracted');
+  assert.equal(def.roommateName, 'Rohan');
+  assert.equal(def.habit, '');
+
+  const custom = createGame('pee', 'distracted', {
+    roommateName: '  Aarav\u0007' + 'x'.repeat(30),
+    habit: '  brings snacks inside '.repeat(5),
+  });
+  assert.equal(custom.roommateName.length, 20);
+  assert.ok(custom.roommateName.startsWith('Aarav'));
+  assert.ok(!/[\u0000-\u001F\u007F]/.test(custom.roommateName));
+  assert.equal(custom.habit.length, 60);
+
+  const blank = createGame('pee', 'distracted', { roommateName: '   ', habit: '   ' });
+  assert.equal(blank.roommateName, 'Rohan');
+  assert.equal(blank.habit, '');
+});
+test('listenAtDoor advances up to 2.5s, stops at events, hints weakness/peeve/flavor, and keeps traitRevealed false', () => {
+  const g = createGame('pee', 'distracted', fixedOpts({ weakness: 'humor', peeve: 'bluff' }));
+  const first = listenAtDoor(g);
+  assert.ok(Math.abs(first.advanced - 2.5) < 0.05);
+  assert.equal(first.hinted, 'weakness');
+  assert.ok(first.clue.length > 0);
+  assert.equal(g.traitRevealed.weakness, false);
+  assert.equal(g.traitRevealed.peeve, false);
+  assert.equal(g.cluesHeard, 1);
+
+  const second = listenAtDoor(g);
+  assert.equal(second.hinted, 'peeve');
+  assert.ok(second.clue.length > 0);
+  assert.equal(g.traitRevealed.weakness, false);
+  assert.equal(g.traitRevealed.peeve, false);
+  assert.equal(g.cluesHeard, 2);
+
+  const third = listenAtDoor(g);
+  assert.equal(third.hinted, 'flavor');
+  assert.ok(third.clue.length > 0);
+  assert.equal(g.cluesHeard, 3);
+
+  const stopGame = createGame('pee', 'distracted', { surgeAt: 1, crisisAt: 99 });
+  const stopped = listenAtDoor(stopGame);
+  assert.ok(stopped.advanced >= 1 && stopped.advanced < 1.3);
+  assert.equal(stopGame.surge?.active, true);
+  assert.deepEqual(listenAtDoor(stopGame), { advanced: 0, clue: '', hinted: null });
+});
+test('nicknameOf returns The Unfortunate on loss and earned titles on win', () => {
+  assert.equal(nicknameOf({ status: 'lost', propsUsed: { router: true }, propHits: 1 }), 'The Unfortunate');
+  assert.equal(nicknameOf({ status: 'won', propsUsed: { router: true }, propHits: 1, surgesCleared: 2, patience: 90, angry: true }), 'The Router Assassin');
+  assert.equal(nicknameOf({ status: 'won', propsUsed: { valve: true }, propHits: 1, surgesCleared: 2, patience: 90 }), 'The Cold-Water Menace');
+  assert.equal(nicknameOf({ status: 'won', propsUsed: { bell: true }, propHits: 1, surgesCleared: 2, patience: 90 }), 'The Delivery Trickster');
+  assert.equal(nicknameOf({ status: 'won', propsUsed: {}, propHits: 0, surgesCleared: 2, patience: 80 }), 'Iron Bladder');
+  assert.equal(nicknameOf({ status: 'won', propsUsed: {}, propHits: 0, surgesCleared: 1, patience: 75 }), 'Porcelain Diplomat');
+  assert.equal(nicknameOf({ status: 'won', propsUsed: {}, propHits: 0, surgesCleared: 0, patience: 0, angry: true }), 'Chaos Negotiator');
+  assert.equal(nicknameOf({ status: 'won', propsUsed: {}, propHits: 0, surgesCleared: 0, patience: 50, angry: false }), 'Hallway Survivor');
 });

@@ -21,11 +21,32 @@ test('a timed tool and a useful argument beat passive play with observable effec
   const active=createGame('pee','distracted',options),passive=createGame('pee','distracted',options);
   knock(active,'gentle');const prop=useProp(active,'valve');const argument=negotiate(active,quickVerdict('urgent','showering','distracted'));
   assert.equal(prop.saved,12);assert.equal(prop.patienceDelta,-12);assert.equal(argument.saved,8);
-  tick(active,28);tick(passive,28);assert.equal(active.status,'won');assert.equal(passive.status,'playing');
+  tick(active,48);tick(passive,48);assert.equal(active.status,'won');assert.equal(passive.status,'playing');
   tick(passive,7);assert.equal(passive.status,'lost');
 });
 test('two-trick budget prevents winning by mashing every prop',()=>{
   const g=createGame('pee','distracted',{surgeAt:99,crisisAt:99});
   useProp(g,'valve');g.remaining=25;useProp(g,'bell');
   const before=JSON.stringify(g);assert.equal(useProp(g,'router').ok,false);assert.equal(JSON.stringify(g),before);
+});
+test('surges and crisis events are mutually exclusive and never overlap',()=>{
+  const surgeFirst=createGame('pee','distracted',{surgeAt:5,crisisAt:6,crisisType:'tp'});
+  tick(surgeFirst,6.5);
+  assert.equal(surgeFirst.surge?.active,true);
+  assert.equal(surgeFirst.event,null);
+  setHolding(surgeFirst,true);
+  while(surgeFirst.surge) tick(surgeFirst,0.1);
+  assert.equal(surgeFirst.surge,null);
+  assert.ok(surgeFirst.nextSurgeAt>=surgeFirst.elapsed+13.9);
+  tick(surgeFirst,0.2);
+  assert.equal(surgeFirst.event?.id,'tp');
+
+  const crisisFirst=createGame('pee','distracted',{surgeAt:10,crisisAt:5,crisisType:'towel'});
+  tick(crisisFirst,5.2);
+  assert.equal(crisisFirst.event?.id,'towel');
+  assert.equal(crisisFirst.surge,null);
+  tick(crisisFirst,5);
+  assert.equal(crisisFirst.event?.id,'towel');
+  assert.equal(crisisFirst.surge,null);
+  assert.ok(crisisFirst.nextSurgeAt>crisisFirst.elapsed);
 });

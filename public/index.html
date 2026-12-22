@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f3eddf">
-  <meta name="description" content="One bathroom. One roommate. A frantic 35-second bathroom standoff.">
+  <meta name="description" content="One bathroom. One roommate. A calmer 55-second bathroom standoff.">
   <title>Occupied! — A bathroom survival game</title>
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -20,7 +20,7 @@
 
   <main>
     <div id="mobile-hud" class="mobile-hud" hidden>
-      <strong id="mobile-time">00:35</strong>
+      <strong id="mobile-time">00:55</strong>
       <span id="mobile-stage">RUNNING WATER</span>
       <span id="mobile-patience">Patience 70</span>
     </div>
@@ -36,8 +36,8 @@
       <div class="lobby-copy">
         <span class="eyebrow">27 MINUTES. HE'S STILL IN THERE.</span>
         <h2>You just got home.<br>You really need to go.</h2>
-        <p>Rohan is in the only bathroom. Get him out before you have an accident.</p>
-        <p class="intro-how">35 seconds. Knock, negotiate, or try a trick.<br>Hold through urgency waves. Beat your last score.</p>
+        <p id="lobby-subtitle">Rohan is in the only bathroom. Get him out before you have an accident.</p>
+        <p class="intro-how">55 seconds. Breathable chaos. Read the room, drop a trick, or out-meme your roommate.</p>
       </div>
       <div class="lobby-options">
         <div class="choice-group" role="group" aria-label="Emergency type">
@@ -55,6 +55,16 @@
           </label>
           <button id="shuffle-personality" class="icon-button" type="button" title="Pick a random roommate" aria-label="Pick a random roommate">↻</button>
         </div>
+        <div class="roommate-custom-row">
+          <label class="roommate-field" for="roommate-name">
+            <span>Roommate's name</span>
+            <input id="roommate-name" type="text" maxlength="20" placeholder="Rohan" autocomplete="off" spellcheck="false">
+          </label>
+          <label class="roommate-field" for="roommate-habit">
+            <span>Guilty habit (optional)</span>
+            <input id="roommate-habit" type="text" maxlength="60" placeholder="e.g. takes 40-min skincare showers" autocomplete="off">
+          </label>
+        </div>
         <p id="lobby-note" class="lobby-note">Sticky note on the door: <em>brb scrolling</em></p>
         <button id="start" class="primary start" type="button">I can't hold it! <span>→</span></button>
       </div>
@@ -68,7 +78,7 @@
     <div class="game-layout">
       <section class="scene-wrap" aria-label="Bathroom hallway">
         <div class="scene-top">
-          <span>YOU → OUTSIDE · ROHAN → INSIDE</span>
+          <span id="scene-sides">YOU → OUTSIDE · ROHAN → INSIDE</span>
           <span id="scene-status"><i></i> OCCUPIED</span>
         </div>
 
@@ -185,7 +195,7 @@
         </div>
 
         <div class="personality-bar">
-          <div class="avatar" aria-hidden="true">R</div>
+          <div id="roommate-avatar" class="avatar" aria-hidden="true">R</div>
           <div class="personality-meta">
             <span class="tiny">BEHIND THE DOOR</span>
             <strong id="personality-name">The serial scroller</strong>
@@ -205,7 +215,7 @@
             <span id="emergency-label" class="emergency-label">SMALL EMERGENCY</span>
           </div>
           <div class="countdown">
-            <span id="time">00:35</span>
+            <span id="time">00:55</span>
             <span class="time-caption">UNTIL<br>THE UNTHINKABLE</span>
           </div>
           <div class="meter-label">
@@ -274,7 +284,7 @@
               <span>“Can you finish that outside?”</span>
             </button>
           </div>
-          <details id="custom-speech">
+          <details id="custom-speech" open>
             <summary id="custom-summary">
               <span>Type a meme, bluff, or plea…</span>
               <span id="custom-ai-pill" class="ai-pill" hidden>AI</span>
@@ -291,7 +301,7 @@
             </form>
           </details>
           <div class="feedback" id="feedback" role="status" aria-live="polite">Knock first. Then choose what to say.</div>
-          <button id="wait-beat" class="wait-beat" type="button" disabled>Wait 3s → <small>Rohan progresses. Your urgency rises.</small></button>
+          <button id="wait-beat" class="wait-beat" type="button" disabled><span>👂 Listen at Door</span> <small>Peek for a clue (+2.5s)</small></button>
         </div>
 
         <div id="transcript" class="transcript" hidden aria-label="Recent conversation">
@@ -328,7 +338,7 @@
       <div><span>SCORE</span><strong id="result-score"></strong></div>
     </div>
     <div class="result-micro" aria-label="Round performance">
-      <span id="result-props">Props hit: 0/3</span>
+      <span id="result-props">Props hit: 0/2</span>
       <span id="result-surges">Waves cleared: 0</span>
     </div>
     <div id="result-traits" class="result-traits" aria-label="Roommate traits revealed">
@@ -341,14 +351,27 @@
         <strong id="result-peeve">—</strong>
       </div>
     </div>
-    <blockquote id="result-highlight" class="result-highlight" hidden>
-      <div class="result-highlight-head">
-        <span id="result-highlight-label" class="highlight-label">MVP QUOTE</span>
-        <span id="result-highlight-vibe" class="highlight-vibe" hidden></span>
+    <section id="group-chat-card" class="group-chat-card" aria-label="Group-chat leak card">
+      <div class="chat-card-head">
+        <span class="chat-group-name">FLAT 4B · EMERGENCY CHAT</span>
+        <span id="result-nickname" class="chat-nickname">The Unfortunate</span>
       </div>
-      <p id="result-highlight-player" class="highlight-player"></p>
-      <footer id="result-highlight-reply" class="highlight-reply"></footer>
-    </blockquote>
+      <div class="chat-bubbles">
+        <div class="chat-bubble chat-bubble-me">
+          <span class="chat-sender">YOU</span>
+          <p id="chat-player-line"></p>
+        </div>
+        <div class="chat-bubble chat-bubble-them">
+          <span id="chat-roommate-sender" class="chat-sender">ROHAN</span>
+          <p id="chat-roommate-line"></p>
+        </div>
+      </div>
+      <div class="chat-card-foot">
+        <span id="chat-vibe-pill" class="highlight-vibe" hidden></span>
+        <span id="chat-meta-tag" class="chat-meta-tag"></span>
+      </div>
+    </section>
+    <button id="copy-result" class="secondary copy-result" type="button">📋 Copy Result</button>
     <p id="result-tip" class="result-tip"></p>
     <button id="again" class="primary" type="button">One more emergency <span aria-hidden="true">↻</span></button>
     <button id="close-result" class="text-button" type="button">Back to the hallway</button>

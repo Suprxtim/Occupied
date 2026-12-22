@@ -21,7 +21,8 @@ import {
   drainEvents,
   useProp,
   resolveEvent,
-  waitBeat,
+  listenAtDoor,
+  nicknameOf,
 } from './game.js';
 import { NEGOTIATION_TIMING } from './network.js';
 import { GameAudio } from './audio.js';
@@ -59,7 +60,45 @@ const DEFAULT_PROPS = {
   router: { id: 'router', label: 'Kill Wi-Fi', icon: '📶', key: 'E', desc: 'Pull the plug' },
 };
 
-let game = createGame();
+function cleanRoommateName(raw) {
+  return String(raw || '').trim().slice(0, 20) || 'Rohan';
+}
+
+function cleanRoommateHabit(raw) {
+  return String(raw || '').trim().slice(0, 60);
+}
+
+function loadRoommatePrefs() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('occupied.roommate'));
+    if (saved && typeof saved === 'object') {
+      return {
+        name: String(saved.name || '').trim().slice(0, 20),
+        habit: cleanRoommateHabit(saved.habit),
+      };
+    }
+  } catch {}
+  return { name: '', habit: '' };
+}
+
+function saveRoommatePrefs(name, habit) {
+  try {
+    localStorage.setItem('occupied.roommate', JSON.stringify({
+      name: String(name || '').trim().slice(0, 20),
+      habit: cleanRoommateHabit(habit),
+    }));
+  } catch {}
+}
+
+function roommateName() {
+  return cleanRoommateName(game?.roommateName || $('roommate-name')?.value);
+}
+
+const initialRoommate = loadRoommatePrefs();
+let game = createGame('pee', 'distracted', {
+  roommateName: cleanRoommateName(initialRoommate.name),
+  habit: initialRoommate.habit,
+});
 let running = false;
 let busy = false;
 let emergency = 'pee';
@@ -72,6 +111,8 @@ let isHolding = false;
 let propOutcomes = {};
 let shownWeakness = false;
 let shownPeeve = false;
+let lastShareText = '';
+let copyResetTimer = 0;
 
 // Synthesized audio (starts muted unless user previously opted in).
 const audio = new GameAudio();
@@ -86,9 +127,9 @@ const voice = new RohanVoice({
   onSpeaking: speaking => {
     $('scene').classList.toggle('rohan-speaking', speaking);
     if (audio.master) audio.master.gain.value = audio.enabled ? speaking ? .16 : .7 : 0;
-    if (speaking) $('sound').title = 'Rohan’s voice and game sounds are enabled.';
+    if (speaking) $('sound').title = `${roommateName()}’s voice and game sounds are enabled.`;
   },
-  onUnavailable: () => { $('sound').title = 'Your browser could not play the voice. Rohan’s captions are still shown.'; },
+  onUnavailable: () => { $('sound').title = `Your browser could not play the voice. ${roommateName()}’s captions are still shown.`; },
 });
 
 let records = { best: 0, wins: 0, accidents: 0 };
@@ -493,36 +534,48 @@ function updateHighlight(playerLine, verdict, result, isCustom) {
   if (better) game.highlight = candidate;
 }
 
+function applyRoommateCopy() {
+  const name = roommateName();
+  const upper = name.toUpperCase();
+  const lobbySub = $('lobby-subtitle');
+  if (lobbySub) lobbySub.textContent = `${name} is in the only bathroom. Get them out before you have an accident.`;
+  const missionText = $('mission-text');
+  if (missionText) missionText.textContent = `Get ${name} out before you have an accident.`;
+  const sides = $('scene-sides');
+  if (sides) sides.textContent = `YOU → OUTSIDE · ${upper} → INSIDE`;
+  const avatar = $('roommate-avatar');
+  if (avatar) avatar.textContent = upper.charAt(0) || 'R';
+  const msgInput = $('message');
+  if (msgInput) msgInput.placeholder = `Meme, bluff, or plead with ${name}… (Enter to send)`;
+}
+
 function applyPersonalityVisuals(key) {
   const p = PERSONALITIES[key] || PERSONALITIES.distracted;
   $('personality-name').textContent = p.name;
   const note = p.doorNote || '';
   $('door-note').textContent = note;
-  $('lobby-note').innerHTML = note
-    ? `Sticky note on the door: <em>${escapeHtml(note)}</em>`
-    : '';
+  const lobbyNote = $('lobby-note');
+  if (note) {
+    const em = document.createElement('em');
+    em.textContent = note;
+    lobbyNote.replaceChildren(document.createTextNode('Sticky note on the door: '), em);
+  } else {
+    lobbyNote.replaceChildren();
+  }
   if (p.accent) {
     document.documentElement.style.setProperty('--door-accent', p.accent);
   }
 }
 
-function escapeHtml(str) {
-  return String(str)
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
 function speak(line) {
   lastReply = line;
+  const name = roommateName();
   const body = $('speech-body') || $('speech');
   const caption = document.createElement('span'); caption.textContent = `“${line}”`;
   body.replaceChildren(caption);
   if (running || game.status !== 'playing') {
     const replay = document.createElement('button'); replay.id = 'replay-voice'; replay.className = 'voice-replay'; replay.type = 'button';
-    replay.textContent = '▶ Hear Rohan'; replay.setAttribute('aria-label', 'Hear Rohan’s reply again');
+    replay.textContent = `▶ Hear ${name}`; replay.setAttribute('aria-label', `Hear ${name}’s reply again`);
     replay.addEventListener('click', () => { if (!audio.enabled || audioBlocked) $('sound').click(); else voice.say(lastReply); });
     body.append(replay);
   }
@@ -534,15 +587,15 @@ function feedback(line, type = '') {
   $('feedback').className = `feedback ${type}`.trim();
 }
 
-function spawnToast(text, type = 'neutral', offsetIndex = 0) {
+function spawnToast(text, type = 'neutral', offsetIndex = 0, extraClass = '') {
   const layer = $('toast-layer');
   if (!layer) return;
   const el = document.createElement('div');
-  el.className = `toast ${type}`;
+  el.className = `toast ${type} ${extraClass}`.trim();
   el.textContent = text;
   el.style.top = `${36 + offsetIndex * 9}%`;
   layer.appendChild(el);
-  const ttl = prefersReducedMotion() ? 1400 : 1700;
+  const ttl = prefersReducedMotion() ? 1500 : extraClass.includes('toast-clue') ? 2600 : 1700;
   setTimeout(() => el.remove(), ttl);
 }
 
@@ -575,7 +628,7 @@ function renderTranscript() {
       const isRoommate = entry.role === 'roommate';
       li.className = isRoommate ? 'is-roommate' : 'is-player';
       const who = document.createElement('strong');
-      who.textContent = isRoommate ? 'Rohan' : 'You';
+      who.textContent = isRoommate ? roommateName() : 'You';
       li.append(who, document.createTextNode(entry.text));
       return li;
     }),
@@ -680,7 +733,7 @@ function renderCrisisCard() {
   card.hidden = !show;
   if (!show) return;
   $('crisis-icon').textContent = ev.icon || '🆘';
-  $('crisis-prompt').textContent = ev.prompt || 'Rohan needs help!';
+  $('crisis-prompt').textContent = ev.prompt || `${roommateName()} needs help!`;
   $('crisis-action-label').textContent = ev.actionLabel || 'Handle it!';
   const pct = ev.duration > 0 ? Math.max(0, Math.min(100, (ev.remaining / ev.duration) * 100)) : 0;
   $('crisis-fill').style.width = `${pct}%`;
@@ -708,7 +761,7 @@ function handleEvents() {
     } else if (ev.type === 'crisis_start') {
       spawnToast('🆘 Door emergency! Press F!', 'warn');
       playCrisisSfx('crisis_start');
-      feedback(ev.event?.prompt || 'Rohan needs something — act fast!', 'negative');
+      feedback(ev.event?.prompt || `${roommateName()} needs something — act fast!`, 'negative');
     } else if (ev.type === 'crisis_miss') {
       spawnToast(ev.penalty ? `MISSED! +${ev.penalty}s delay!` : 'Missed crisis!', 'bad');
       playCrisisSfx('crisis_miss');
@@ -779,11 +832,12 @@ function render() {
   $('patience-fill').style.width = `${game.patience}%`;
   $('patience-fill').classList.toggle('low', game.patience <= 25);
   $('patience-fill').parentElement.setAttribute('aria-valuenow', String(game.patience));
+  const name = roommateName();
   $('patience-label').textContent = game.patience > 45
-    ? 'Rohan: calm'
+    ? `${name}: calm`
     : game.patience > 15
-      ? 'Rohan: irritated'
-      : 'Rohan: furious';
+      ? `${name}: irritated`
+      : `${name}: furious`;
 
   $('messages-left').textContent = `${game.messages} left`;
   $('mission').hidden = !running;
@@ -801,17 +855,17 @@ function render() {
 
   $('exit-fill').style.width = `${Math.min(100, Math.max(0, (OCCUPANT_BASE - game.remaining) / OCCUPANT_BASE * 100))}%`;
   $('exit-label').textContent = game.saved
-    ? `Rohan is hurrying (${game.saved}s saved so far).`
-    : 'Rohan is taking his time. Read the cues and make a move.';
+    ? `${name} is hurrying (${game.saved}s saved so far).`
+    : `${name} is taking their time. Read the cues and make a move.`;
 
   if (!game.heard) {
-    $('action-prompt').textContent = 'First: knock so he knows you’re here.';
+    $('action-prompt').textContent = 'First: knock so they know you’re here.';
   } else if (game.event) {
-    $('action-prompt').textContent = 'Rohan needs something! Tap the request above.';
+    $('action-prompt').textContent = `${name} needs something! Tap the request above.`;
   } else if (surgeActive) {
     $('action-prompt').textContent = 'Wave hitting! Hold Space or the Hold button.';
   } else if (game.messages === 0) {
-    $('action-prompt').textContent = game.remaining <= 3 ? 'Almost there! Hold on.' : 'No arguments left. Time a prop, or skip 3 seconds.';
+    $('action-prompt').textContent = game.remaining <= 3 ? 'Almost there! Hold on.' : 'No arguments left. Time a prop, or listen at the door.';
   } else {
     $('action-prompt').textContent = hint;
   }
@@ -879,25 +933,31 @@ function start() {
   propOutcomes = {};
   shownWeakness = false;
   shownPeeve = false;
+  const rawName = $('roommate-name')?.value || '';
+  const rawHabit = $('roommate-habit')?.value || '';
+  saveRoommatePrefs(rawName, rawHabit);
   document.body.classList.remove('is-lobby');
   document.body.classList.add('is-playing');
-  game = createGame(emergency, $('personality').value);
+  game = createGame(emergency, $('personality').value, {
+    roommateName: cleanRoommateName(rawName),
+    habit: cleanRoommateHabit(rawHabit),
+  });
   setHolding(game, false);
   last = performance.now();
   shownStage = '';
   clearToasts();
   clearVibeStamp();
   $('speech').classList.remove('thinking');
-  $('result-highlight').hidden = true;
 
   $('lobby').hidden = true;
   $('restart').hidden = false;
-  $('custom-speech').open = false;
   $('door').classList.remove('open', 'door-almost');
-  $('player').classList.remove('accident', 'desperate', 'cramping');
+  $('player').classList.remove('accident', 'desperate', 'cramping', 'listening');
+  $('scene').classList.remove('listening-door');
   $('scene-status').innerHTML = '<i></i> OCCUPIED';
   $('door-tag').textContent = 'IN USE';
   applyPersonalityVisuals(game.personality);
+  applyRoommateCopy();
 
   const emergencyEl = $('emergency-label');
   emergencyEl.textContent = emergency === 'pee' ? 'SMALL EMERGENCY' : 'BIG EMERGENCY';
@@ -907,7 +967,7 @@ function start() {
   $('char-count').textContent = '0 / 140';
   applyStatusBadge();
   speak(PERSONALITIES[game.personality].line);
-  feedback('Rohan doesn’t know you’re waiting. Knock first.');
+  feedback(`${roommateName()} doesn’t know you’re waiting. Knock first.`);
   render();
   $('mission').scrollIntoView({
     block: 'start',
@@ -925,26 +985,31 @@ function backToLobby() {
   shownWeakness = false;
   shownPeeve = false;
   const selectedPersonality = $('personality').value;
-  game = createGame(emergency, selectedPersonality);
+  const rawName = $('roommate-name')?.value || '';
+  const rawHabit = $('roommate-habit')?.value || '';
+  game = createGame(emergency, selectedPersonality, {
+    roommateName: cleanRoommateName(rawName),
+    habit: cleanRoommateHabit(rawHabit),
+  });
   setHolding(game, false);
   shownStage = '';
   clearToasts();
   clearVibeStamp();
   $('speech').classList.remove('thinking');
-  $('result-highlight').hidden = true;
 
   document.body.classList.remove('is-playing');
   document.body.classList.add('is-lobby');
   $('lobby').hidden = false;
   $('restart').hidden = true;
-  $('custom-speech').open = false;
   $('door').classList.remove('open', 'door-almost');
-  $('player').classList.remove('accident', 'desperate', 'cramping');
+  $('player').classList.remove('accident', 'desperate', 'cramping', 'listening');
+  $('scene').classList.remove('listening-door');
   $('scene-status').innerHTML = '<i></i> OCCUPIED';
   $('door-tag').textContent = 'IN USE';
   $('message').value = '';
   $('char-count').textContent = '0 / 140';
   applyPersonalityVisuals(selectedPersonality);
+  applyRoommateCopy();
   applyStatusBadge();
   speak(PERSONALITIES[selectedPersonality].line);
   feedback('Knock first. Then choose what to say.');
@@ -952,11 +1017,61 @@ function backToLobby() {
   $('start').focus();
 }
 
+function buildShareText(rank, title) {
+  const name = roommateName();
+  const usedMap = game.propsUsed && typeof game.propsUsed === 'object' ? game.propsUsed : {};
+  const propTokens = [];
+  for (const id of PROP_ORDER) {
+    const def = getPropDef(id);
+    const outcome = propOutcomes[id];
+    if (outcome?.used || usedMap[id]) {
+      propTokens.push(`${def.icon}${outcome?.hit ? '✓' : '×'}`);
+    }
+  }
+  const statusIcon = game.status === 'won' ? '🚪 Unlocked!' : '💦 Occupied!';
+  const summaryParts = [...propTokens, `🌊${game.surgesCleared ?? 0}`, statusIcon];
+  const lines = [
+    `OCCUPIED! — Rank ${rank} (${Math.floor(game.elapsed)}s vs ${name})`,
+    `“${title}”`,
+    summaryParts.join('  '),
+  ];
+  if (game.highlight?.player) {
+    lines.push(`"${game.highlight.player}"`);
+  }
+  return lines.join('\n');
+}
+
+async function copyText(text) {
+  if (navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch {}
+  }
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  ta.style.position = 'fixed';
+  ta.style.left = '-9999px';
+  ta.style.top = '0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try {
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
+}
+
 function end() {
   if (!running || game.status === 'playing') return;
   updateHolding(false);
   running = false;
   const won = game.status === 'won';
+  const name = roommateName();
   if (won) {
     records.wins++;
     records.best = Math.max(records.best, score(game));
@@ -967,7 +1082,7 @@ function end() {
     speak('Bathroom’s free. What’s the rush?');
   } else {
     records.accidents++;
-    $('player').classList.remove('desperate', 'cramping');
+    $('player').classList.remove('desperate', 'cramping', 'listening');
     $('player').classList.add('accident');
     speak('Wait… are you okay out there? I’m still not done.');
   }
@@ -976,6 +1091,7 @@ function end() {
   } catch {}
 
   const rank = rankOf(game);
+  const title = nicknameOf(game);
   $('result-stamp').textContent = won ? 'JUST IN TIME.' : 'OH, NO.';
   $('result-stamp').classList.toggle('win', won);
   const rankEl = $('result-rank');
@@ -990,25 +1106,34 @@ function end() {
     : (game.emergency === 'pee' ? 'You pissed yourself.' : 'You shat yourself.');
   $('result-line').textContent = won
     ? 'You slip through the door. Some things are worth negotiating for.'
-    : 'Too late — Rohan hadn’t even unlocked the door yet.';
+    : `Too late — ${name} hadn’t even unlocked the door yet.`;
   $('result-time').textContent = `${Math.floor(game.elapsed)}s`;
   $('result-patience').textContent = `${game.patience}%`;
   $('result-score').textContent = String(score(game));
 
   const propsHit = game.propHits ?? Object.values(propOutcomes).filter(p => p.hit).length;
-  const propsTotal = PROP_ORDER.length;
+  const propsTotal = PROP_BUDGET;
   $('result-props').textContent = `Props hit: ${propsHit}/${propsTotal}`;
   $('result-surges').textContent = `Waves cleared: ${game.surgesCleared ?? 0}`;
 
   $('result-weakness').textContent = formatTrait(game.weakness);
   $('result-peeve').textContent = formatTrait(game.peeve);
 
+  const nicknameEl = $('result-nickname');
+  if (nicknameEl) nicknameEl.textContent = title;
+
+  const senderEl = $('chat-roommate-sender');
+  if (senderEl) senderEl.textContent = name.toUpperCase();
+
   const highlight = game.highlight;
-  const highlightEl = $('result-highlight');
+  const playerBubble = $('chat-player-line');
+  const replyBubble = $('chat-roommate-line');
+  const vibeEl = $('chat-vibe-pill');
+  const metaEl = $('chat-meta-tag');
+
   if (highlight && highlight.player && highlight.reply) {
-    highlightEl.hidden = false;
-    $('result-highlight-label').textContent = highlight.saved > 0 ? 'MVP QUOTE' : 'BEST ATTEMPT';
-    const vibeEl = $('result-highlight-vibe');
+    if (playerBubble) playerBubble.textContent = `“${highlight.player}”`;
+    if (replyBubble) replyBubble.textContent = `“${highlight.reply}”`;
     const vibeLabel = VIBE_LABELS[highlight.vibe];
     if (vibeLabel) {
       vibeEl.textContent = vibeLabel;
@@ -1018,10 +1143,29 @@ function end() {
       vibeEl.hidden = true;
       vibeEl.removeAttribute('data-vibe');
     }
-    $('result-highlight-player').textContent = `“${highlight.player}”`;
-    $('result-highlight-reply').textContent = `— Rohan: “${highlight.reply}”`;
+    if (metaEl) metaEl.textContent = highlight.saved > 0 ? `MVP quote · -${highlight.saved}s` : 'Best attempt';
   } else {
-    highlightEl.hidden = true;
+    if (playerBubble) {
+      playerBubble.textContent = won
+        ? `*silently survives ${Math.floor(game.elapsed)}s outside the door*`
+        : `*loses dignity after ${Math.floor(game.elapsed)}s*`;
+    }
+    if (replyBubble) {
+      replyBubble.textContent = won
+        ? '“Bathroom’s free. What’s the rush?”'
+        : '“Wait… are you okay out there? I’m still not done.”';
+    }
+    vibeEl.hidden = true;
+    vibeEl.removeAttribute('data-vibe');
+    if (metaEl) metaEl.textContent = `${propsHit}/${propsTotal} props · ${game.surgesCleared ?? 0} waves`;
+  }
+
+  lastShareText = buildShareText(rank, title);
+  const copyBtn = $('copy-result');
+  if (copyBtn) {
+    clearTimeout(copyResetTimer);
+    copyBtn.textContent = '📋 Copy Result';
+    copyBtn.classList.remove('is-copied');
   }
 
   $('result-tip').textContent = won
@@ -1030,7 +1174,7 @@ function end() {
       ? 'Time your hallway props to the door cues and hold Space through cramp waves.'
       : game.angry
         ? 'The loud approach bought seconds and cost goodwill. An angry roommate adds a delay.'
-        : 'Now you know Rohan’s weakness and pet peeve — go again and hit S-rank!';
+        : `Now you know ${name}’s weakness and pet peeve — go again and hit S-rank!`;
 
   render();
   playEndingSfx(won);
@@ -1168,12 +1312,75 @@ $('inspire').addEventListener('click', () => {
   render();
 });
 
+$('roommate-name')?.addEventListener('input', () => {
+  const name = $('roommate-name').value;
+  const habit = $('roommate-habit')?.value || '';
+  saveRoommatePrefs(name, habit);
+  if (!running) {
+    game.roommateName = cleanRoommateName(name);
+    applyRoommateCopy();
+    render();
+  }
+});
+
+$('roommate-habit')?.addEventListener('input', () => {
+  const name = $('roommate-name')?.value || '';
+  const habit = $('roommate-habit').value;
+  saveRoommatePrefs(name, habit);
+  if (!running) game.habit = cleanRoommateHabit(habit);
+});
+
+$('copy-result')?.addEventListener('click', async () => {
+  const btn = $('copy-result');
+  if (!btn || !lastShareText) return;
+  const ok = await copyText(lastShareText);
+  clearTimeout(copyResetTimer);
+  btn.textContent = ok ? '✓ Copied!' : 'Couldn’t copy';
+  btn.classList.toggle('is-copied', ok);
+  copyResetTimer = setTimeout(() => {
+    btn.textContent = '📋 Copy Result';
+    btn.classList.remove('is-copied');
+  }, 1800);
+});
+
 $('wait-beat').addEventListener('click', () => {
   if ($('wait-beat').disabled) return;
   updateHolding(false);
-  const advanced = waitBeat(game);
-  feedback(`You waited ${advanced.toFixed(1)}s. Urgency rose; Rohan moved closer to leaving.`);
-  handleEvents(); last = performance.now(); render(); end();
+  const beforeStage = stageOf(game);
+  const res = listenAtDoor(game) || {};
+  const advanced = Number.isFinite(res.advanced) ? res.advanced : 0;
+  const clue = res.clue ? String(res.clue).trim() : '';
+  const hinted = res.hinted || null;
+
+  const sceneEl = $('scene');
+  const playerEl = $('player');
+  sceneEl.classList.remove('listening-door');
+  playerEl.classList.remove('listening');
+  void sceneEl.offsetWidth;
+  sceneEl.classList.add('listening-door');
+  playerEl.classList.add('listening');
+  setTimeout(() => {
+    sceneEl.classList.remove('listening-door');
+    playerEl.classList.remove('listening');
+  }, 900);
+
+  if (clue) {
+    const formattedClue = /^[“"].*[”"]$/.test(clue) ? clue : `“${clue}”`;
+    const toastType = hinted === 'weakness' ? 'good' : hinted === 'peeve' ? 'warn' : 'neutral';
+    spawnToast(`👂 ${formattedClue}`, toastType, 0, 'toast-clue');
+    feedback(`👂 Overheard: ${formattedClue} (${advanced.toFixed(1)}s passed)`, hinted === 'weakness' ? 'positive' : '');
+    game.history.push({ role: 'roommate', text: `[Overheard] ${formattedClue}` });
+  } else {
+    feedback(`You leaned in (${advanced.toFixed(1)}s passed). Nothing new from behind the door.`);
+  }
+
+  handleEvents();
+  if (stageOf(game) !== beforeStage && game.status === 'playing') {
+    shownStage = beforeStage;
+  }
+  last = performance.now();
+  render();
+  end();
 });
 
 document.querySelectorAll('[data-prop]').forEach(b => {
@@ -1231,7 +1438,7 @@ if (holdBtn) {
 
 $('crisis-btn')?.addEventListener('click', () => {
   if (!running || busy || !game.event || game.status !== 'playing') return;
-  const evPrompt = game.event.actionLabel || 'Helped Rohan';
+  const evPrompt = game.event.actionLabel || `Helped ${roommateName()}`;
   const result = resolveEvent(game);
   if (!result || !result.ok) return;
 
@@ -1343,6 +1550,8 @@ $('negotiation-form').addEventListener('submit', async e => {
         weakness: game.traitRevealed?.weakness ? game.weakness : null,
         peeve: game.traitRevealed?.peeve ? game.peeve : null,
         activeEvent: game.event?.id || null,
+        roommateName: game.roommateName,
+        habit: game.habit,
       }),
     });
     if (!response.ok) {
@@ -1520,8 +1729,11 @@ function frame(now) {
 }
 
 // Initial boot
+if ($('roommate-name')) $('roommate-name').value = initialRoommate.name;
+if ($('roommate-habit')) $('roommate-habit').value = initialRoommate.habit;
 initPropsBar();
 applyPersonalityVisuals(game.personality);
+applyRoommateCopy();
 speak(PERSONALITIES[game.personality].line);
 soundLabel();
 render();
