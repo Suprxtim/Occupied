@@ -1,12 +1,14 @@
 # Occupied!
 
+**[Play the game at letmepee.app](https://letmepee.app/)** · Built for LARPATHON.
+
 A short browser game (55-second base urgency, 65-second maximum active round) about the very real problem of sharing one bathroom. Knock, listen at the door, read activity cues, and negotiate before nature wins. Win by getting the door open before your urgency fills; preserve goodwill for a better score and shareable **Group-Chat Leak** result card.
 
 The opening introduces Rohan (or a custom roommate name and guilty habit you set), your roommate in the only bathroom. Start, knock once, listen at the door for hidden weakness/peeve hints, then tap a short dialogue choice. New choices appear when his activity changes; used approaches are disabled. Typing your own negotiation is optional under “Say something else”. The compact mobile view keeps the scene, countdown, next-action prompt, and choices together. A door-progress bar and a visible mood label explain consequences without a rules panel.
 
 ## Run locally
 
-Requires Node.js 22 or newer. No dependencies or install step.
+Requires Node.js 24. No dependencies or install step.
 
 ```sh
 npm start
@@ -35,6 +37,8 @@ Alternatively deploy as a Node web service: build `npm run build`, start `npm st
 
 ## What AI does
 
+Gemini generates the roommate's excuse, personality-specific dialogue choices, and clues at the start of a new encounter. It also interprets custom negotiations in the context of the current activity, recent actions, and the remembered consequence. After a round, it creates a short group-chat roast based on what happened. Rematches retain the generated scenario so players can learn and improve.
+
 Rohan's captions are also spoken with the browser's installed text-to-speech voices. Enable sound to hear them; “Hear Rohan” replays the current line. Speech follows the sound toggle, lowers background effects while active, and is canceled on a new reply, restart, or hidden tab. It requires no additional API key or TTS request. Voice quality and availability depend on the browser and operating system; captions remain available if speech fails.
 
 The server sends a bounded state summary (including optional custom roommate name and guilty habit, treated strictly as untrusted data), the player's message, and up to 4 recent dialogue entries to the Gemini Interactions API. Structured output classifies the argument and supplies one sentence of roleplay. Game code, not the model, computes seconds saved, patience, scoring, stage transitions, and victory. Stage labels and all important feedback are visual; sound starts on the Start click (subject to browser permission), can be muted, and remembers your preference. Shower noise, a hair dryer, phone tones, knocks, and endings are synthesized locally with Web Audio; no audio assets or APIs are needed. Ambient sound pauses during negotiations and while the tab is hidden.
@@ -47,6 +51,9 @@ The keyless practice classifier is deliberately simple keyword matching. It is n
 
 - Base urgency fills in 55 seconds; missed waves accelerate it. Holding buys relief, but active play ends by 65 seconds. Occupant exit starts at 68 seconds. Waiting or holding alone loses.
 - 3 hallway props (Cold Valve, Doorbell, Kill Wi-Fi); pick 2 (`PROP_BUDGET = 2`). Mistakes consume a trick too, so you cannot mash every prop.
+- A correctly timed trick opens a visible eight-second opportunity. Take the contextual deal for up to four extra seconds saved, or persuade the roommate with a custom accepted compromise. Both use the same one-use opening.
+- The next encounter remembers one significant action: a successful Wi-Fi trick moves the router, helping with a crisis grants extra initial patience, and loud knocking reduces it. The consequence expires after one encounter and is stored locally for that roommate.
+- Rematch keeps the scenario, hidden traits, crisis and starting consequence. Next encounter generates a different situation and applies the remembered consequence.
 - **Listen at Door** eavesdrops for up to 2.5 seconds to pick up muffled hints about hidden weaknesses and pet peeves without revealing the mechanic outright.
 - Wait 3s advances to the next decision without skipping active urgency waves or requests.
 - Waves start at 10–12 seconds and are spaced 14 seconds apart; a bathroom crisis event appears at 22 seconds. Waves and crisis events are mutually exclusive and never overlap. Knock recovery is 2 seconds.
@@ -66,4 +73,4 @@ Fonts load from Google Fonts with local system fallbacks. All hallway graphics a
 
 ## Demo outline (90 seconds)
 
-Explain the shared-bathroom problem. Start a round, knock gently, and express an urgent need. Point out the visible shower-to-getting-ready cue; make a relevant second request. Show the bounded gameplay effect and AI badge. Show the cartoon accident ending or a successful escape, then the replay and local score.
+Open [letmepee.app](https://letmepee.app/) in a browser with sound enabled. Start a customized roommate encounter. Show the generated excuse, time pressure and activity cue; use the valve while the shower runs and take the visible follow-up deal. Send a custom negotiation so Gemini responds to the situation. When the roommate starts scrolling, use the router and finish the round. Show the result, then choose Next encounter to reveal the moved router. Mention that Rematch reuses the same challenge. End on the game URL.

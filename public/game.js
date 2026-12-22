@@ -117,6 +117,158 @@ export const OCCUPANT_BASE = 68;
 export const KNOCK_COOLDOWN = 2;
 export const PROP_BUDGET = 2;
 export const TRAIT_POOL = ['urgent', 'compromise', 'activity', 'humor', 'bluff'];
+export const FALLBACK_SCENARIOS = [
+  {
+    excuse: 'Trying to fix a crooked eyeliner wing before my video call.',
+    stickyNote: 'Eyeliner crisis!!',
+    introLine: 'I swear one eye is sharper than the other—give me five minutes!',
+    overheardClue: 'If someone actually has an emergency I will literally drop the brush.',
+    weakness: 'urgent',
+    peeve: 'bluff',
+    quickOptions: {
+      urgent: 'My bladder is filing a formal grievance right now, please!',
+      compromise: 'Finish the other wing at my desk lamp and I will make you chai.',
+      activity: 'Your mirror can travel! You have a phone camera and sunlight.',
+    },
+  },
+  {
+    excuse: 'Accidentally dyed my fringe bright tangerine with expired toner.',
+    stickyNote: 'Do not perceive me',
+    introLine: 'Look, it was supposed to be honey blonde. I am negotiating with a towel.',
+    overheardClue: 'Honestly if they promise not to photograph my hair I will fold.',
+    weakness: 'compromise',
+    peeve: 'humor',
+    quickOptions: {
+      urgent: 'I am literally crossing my legs like a pretzel—I need the toilet!',
+      compromise: 'Zero photos, I swear on the fridge leftovers. Swap for two minutes?',
+      activity: 'Wrap a towel around it and let me in before disaster strikes!',
+    },
+  },
+  {
+    excuse: 'Practicing a calm resignation speech at the foggy mirror.',
+    stickyNote: 'Rehearsing speech',
+    introLine: 'Okay, hi, sorry—I just need to nail the tone so I do not cry on Zoom.',
+    overheardClue: 'I cannot stay mad if someone makes me laugh through the fog.',
+    weakness: 'humor',
+    peeve: 'urgent',
+    quickOptions: {
+      urgent: 'Please, my stomach is rehearsing its own exit speech right now!',
+      compromise: 'Unlock now and I will play your evil boss for a mock call later.',
+      activity: 'Deliver your TED Talk to the toaster—I need porcelain!',
+    },
+  },
+  {
+    excuse: 'Fell into a 14-part conspiracy thread about missing left socks.',
+    stickyNote: 'brb solving lore',
+    introLine: 'Wait—hear me out, the washing machine is definitely running a racket.',
+    overheardClue: 'Wait… did the pizza guy text or is someone knocking downstairs?',
+    weakness: 'bluff',
+    peeve: 'activity',
+    quickOptions: {
+      urgent: 'Real emergency in the hallway—put the sock lore on pause!',
+      compromise: 'Unlock now and I will help interrogate the dryer with you.',
+      activity: 'You can doomscroll that thread on the couch, brother!',
+    },
+  },
+  {
+    excuse: 'Refusing to leave until I beat level 412 of a block-matching game.',
+    stickyNote: 'One more level',
+    introLine: 'Just two moves left! I had a five-win streak before you knocked!',
+    overheardClue: 'Bro I know I do not even need the sink for this stupid puzzle.',
+    weakness: 'activity',
+    peeve: 'compromise',
+    quickOptions: {
+      urgent: 'My urgency meter is at level 999—let me in before I lose!',
+      compromise: 'Give me the bathroom and I will watch the extra-lives ad for you.',
+      activity: 'Your thumbs work in the living room too! Take the streak outside.',
+    },
+  },
+  {
+    excuse: 'Listening to a voice note that is somehow eleven minutes long.',
+    stickyNote: '11-min voice note',
+    introLine: "She started with 'long story short' nine minutes ago. I am trapped.",
+    overheardClue: 'If I hear one actually good roast I am going to lose my composure.',
+    weakness: 'humor',
+    peeve: 'bluff',
+    quickOptions: {
+      urgent: 'Stop the podcast and unlock—this hallway situation is real!',
+      compromise: 'Come out and we will listen on 2x speed together over snacks.',
+      activity: 'Bluetooth exists! Play the trilogy in your bedroom please.',
+    },
+  },
+  {
+    excuse: 'Hosting a mandatory skincare summit with seven expired serums.',
+    stickyNote: 'SPA IN SESSION',
+    introLine: 'Do not rush glass-skin science. The vitamin C is currently contemplating.',
+    overheardClue: 'A proper midnight snack tribute could sway the court, perhaps.',
+    weakness: 'compromise',
+    peeve: 'urgent',
+    quickOptions: {
+      urgent: 'Your skincare empire can wait—my insides are staging a coup!',
+      compromise: 'I offer freshly toasted garlic bread for immediate treaty rights.',
+      activity: 'Carry the seven bottles to your dresser and let the sheet mask walk.',
+    },
+  },
+  {
+    excuse: 'Refusing to vacate because the bathroom acoustics suit my opera.',
+    stickyNote: 'No encore requests',
+    introLine: 'Stand back, commoner—I am hitting the high note the hallway deserves.',
+    overheardClue: 'Wait… did someone leave my speaker charging near the front door?',
+    weakness: 'bluff',
+    peeve: 'humor',
+    quickOptions: {
+      urgent: 'Bravo maestro, now vacate before I provide percussive regret!',
+      compromise: 'Step out and I will applaud your final note with zero sarcasm.',
+      activity: 'Sing into a stainless-steel bowl in the kitchen, Pavarotti!',
+    },
+  },
+];
+const isNonEmptyBounded = (value, maxLen) => typeof value === 'string' && value.trim().length > 0 && value.trim().length <= maxLen;
+export function validScenario(s) {
+  if (!s || typeof s !== 'object' || Array.isArray(s)) return false;
+  if (!isNonEmptyBounded(s.excuse, 110)) return false;
+  if (!isNonEmptyBounded(s.stickyNote, 24)) return false;
+  if (!isNonEmptyBounded(s.introLine, 160)) return false;
+  if (!isNonEmptyBounded(s.overheardClue, 160)) return false;
+  if (!TRAIT_POOL.includes(s.weakness) || !TRAIT_POOL.includes(s.peeve) || s.weakness === s.peeve) return false;
+  if (!s.quickOptions || typeof s.quickOptions !== 'object' || Array.isArray(s.quickOptions)) return false;
+  for (const k of ['urgent', 'compromise', 'activity']) {
+    if (!isNonEmptyBounded(s.quickOptions[k], 120)) return false;
+  }
+  return true;
+}
+export function validRoast(r) {
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return false;
+  if (!isNonEmptyBounded(r.nickname, 36)) return false;
+  if (!Array.isArray(r.chatLines) || r.chatLines.length !== 2) return false;
+  for (const line of r.chatLines) {
+    if (!line || typeof line !== 'object' || Array.isArray(line)) return false;
+    if (!isNonEmptyBounded(line.sender, 24) || !isNonEmptyBounded(line.text, 140)) return false;
+  }
+  return true;
+}
+const SCENARIO_POOLS = {
+  considerate: [0, 1, 2],
+  distracted: [3, 4, 5],
+  territorial: [6, 7],
+};
+let scenarioCursor = 0;
+export function pickFallbackScenario(personality = 'distracted', roommateName = 'Rohan') {
+  const pool = SCENARIO_POOLS[personality] || [0, 1, 2, 3, 4, 5, 6, 7];
+  const idx = pool[scenarioCursor++ % pool.length];
+  const base = FALLBACK_SCENARIOS[idx];
+  return {
+    excuse: base.excuse,
+    stickyNote: base.stickyNote,
+    introLine: base.introLine,
+    overheardClue: base.overheardClue,
+    weakness: base.weakness,
+    peeve: base.peeve,
+    quickOptions: { ...base.quickOptions },
+    roommateName: sanitizeField(roommateName, 20, 'Rohan'),
+    mode: 'local',
+  };
+}
 export const HALLWAY_PROPS = {
   valve: { id: 'valve', label: 'Cold Valve', icon: '🥶', key: 'Q', bestStage: 'showering', desc: 'Cut hot water' },
   bell: { id: 'bell', label: 'Doorbell', icon: '🔔', key: 'W', bestStage: 'getting_ready', desc: 'Fake delivery' },
@@ -152,13 +304,52 @@ const STAGE_CLUES = {
   getting_ready: ['*Hair dryer blasts, then clicks off*', '*Aggressive flossing noises*', '*Cabinet door slams shut*'],
   scrolling: ['*Muffled short-video audio loops three times*', '*Snort-laugh echoes from behind the door*', '*Tiny sigh, then another reel starts*'],
 };
+export const CONSEQUENCES = {
+  router: '“I moved the router after your last stunt.” Router unavailable this encounter.',
+  favor: '“You helped me last time. I owe you.” Start with +12 patience.',
+  noise: '“No more hammering on my door.” Start with −10 patience.',
+};
+export const OPENINGS = {
+  valve: { label: '“Towel’s outside. Finish out here!”', effect: 'COLD SHOWER! Offer an exit', reply: 'Fine! Pass the towel. I am getting out.', cost: 0 },
+  bell: { label: '“I’ll get the delivery. You unlock.”', effect: 'DING DONG! Strike a deal', reply: 'Deal. Do not let my food get cold!', cost: 0 },
+  router: { label: '“Bathroom first. Wi-Fi second.”', effect: 'WI-FI CUT! Make your demand', reply: 'You win. But I am moving that router.', cost: 6 },
+};
+export function activeOpening(g) {
+  return g.status === 'playing' && g.opening && g.elapsed < g.opening.expires ? { ...OPENINGS[g.opening.id], ...g.opening } : null;
+}
+export function takeOpening(g) {
+  const opening = activeOpening(g);
+  if (!opening) return { ok: false };
+  g.opening = null;
+  g.connectedTricks.push(opening.id);
+  const saved = Math.min(4, g.remaining);
+  g.remaining -= saved;
+  g.patience = Math.max(0, g.patience - opening.cost);
+  anger(g);
+  finish(g);
+  return { ok: true, saved, ...opening };
+}
+export function nextConsequence(g) {
+  if (g.routerHit) return 'router';
+  if (g.eventOutcome === 'solved') return 'favor';
+  return g.loudUses >= 2 ? 'noise' : null;
+}
+export function rivalrySnapshot(g) {
+  return structuredClone({ emergency: g.emergency, personality: g.personality, roommateName: g.roommateName, habit: g.habit, scenario: g.scenario, weakness: g.weakness, peeve: g.peeve, crisisType: g.crisisType, crisisAt: g.crisisAt, consequence: g.consequence });
+}
 export function createGame(emergency = 'pee', personality = 'distracted', options = {}) {
-  const weakness = TRAIT_POOL.includes(options.weakness)
-    ? options.weakness
-    : pickRandom(TRAIT_POOL.filter(t => t !== options.peeve));
-  const peeve = (TRAIT_POOL.includes(options.peeve) && options.peeve !== weakness)
-    ? options.peeve
-    : pickRandom(TRAIT_POOL.filter(t => t !== weakness));
+  const hasScenario = Boolean(options.scenario && validScenario(options.scenario));
+  const scenario = hasScenario
+    ? { ...options.scenario, quickOptions: { ...options.scenario.quickOptions } }
+    : null;
+  const explicitWeakness = TRAIT_POOL.includes(options.weakness) ? options.weakness : null;
+  const explicitPeeve = TRAIT_POOL.includes(options.peeve) ? options.peeve : null;
+  const weakness = explicitWeakness
+    || (scenario && scenario.weakness !== explicitPeeve ? scenario.weakness : null)
+    || pickRandom(TRAIT_POOL.filter(t => t !== (explicitPeeve ?? scenario?.peeve)));
+  const peeve = (explicitPeeve && explicitPeeve !== weakness)
+    ? explicitPeeve
+    : (scenario && scenario.peeve !== weakness ? scenario.peeve : pickRandom(TRAIT_POOL.filter(t => t !== weakness)));
   const crisisKeys = Object.keys(CRISIS_EVENTS);
   const crisisType = Object.hasOwn(CRISIS_EVENTS, options.crisisType)
     ? options.crisisType
@@ -166,8 +357,10 @@ export function createGame(emergency = 'pee', personality = 'distracted', option
   const roommateName = sanitizeField(options.roommateName, 20, 'Rohan');
   const habit = sanitizeField(options.habit, 60, '');
   return {
-    emergency, personality, roommateName, habit, cluesHeard: 0,
-    elapsed: 0, remaining: OCCUPANT_BASE, urgency: 0, patience: 70, messages: 3, requests: 0,
+    emergency, personality, roommateName, habit, scenario, cluesHeard: 0,
+    elapsed: 0, remaining: OCCUPANT_BASE, urgency: 0, patience: options.consequence === 'favor' ? 82 : options.consequence === 'noise' ? 60 : 70, messages: 3, requests: 0,
+    consequence: Object.hasOwn(CONSEQUENCES, options.consequence) ? options.consequence : null,
+    opening: null, connectedTricks: [],
     saved: 0, loudUses: 0, lastKnock: -100, angry: false, heard: false, approaches: [], history: [], highlight: null, status: 'playing',
     holding: false,
     surge: null,
@@ -309,7 +502,7 @@ export function listenAtDoor(g) {
   let hinted = 'flavor';
   if (heard === 0) {
     hinted = 'weakness';
-    clue = WEAKNESS_CLUES[g.weakness] || WEAKNESS_CLUES.compromise;
+    clue = g.scenario?.overheardClue || WEAKNESS_CLUES[g.weakness] || WEAKNESS_CLUES.compromise;
   } else if (heard === 1) {
     hinted = 'peeve';
     clue = PEEVE_CLUES[g.peeve] || PEEVE_CLUES.urgent;
@@ -321,6 +514,7 @@ export function listenAtDoor(g) {
   return { advanced, clue, hinted };
 }
 export function useProp(g, propId) {
+  if (g.consequence === 'router' && propId === 'router') return { ok: false, note: 'Router moved. Try another opening.' };
   if (g.status !== 'playing' || !Object.hasOwn(HALLWAY_PROPS, propId) || g.propsUsed?.[propId] || Object.keys(g.propsUsed || {}).length >= PROP_BUDGET) {
     return {
       ok: false,
@@ -391,6 +585,10 @@ export function useProp(g, propId) {
     g.propHits++;
     g.remaining = Math.max(0, g.remaining - saved);
   }
+  if ((propId === 'valve' && stage === 'showering') || (propId === 'bell' && stage === 'getting_ready') || (propId === 'router' && stage === 'scrolling')) {
+    g.opening = { id: propId, expires: g.elapsed + 8 };
+    if (propId === 'router') g.routerHit = true;
+  }
   const prevPatience = g.patience;
   const wasAngry = g.angry;
   g.patience = Math.max(0, Math.min(100, g.patience + patienceRaw));
@@ -460,6 +658,12 @@ export function validVerdict(v) {
 }
 export function negotiate(g, v) {
   if (g.status !== 'playing' || !validVerdict(v)) return { saved: 0, patienceDelta: 0, angryTriggered: false, repeated: false, bonus: false, weaknessHit: false, peeveHit: false, wit: 0, vibe: 'neutral', note: 'No change.' };
+  if (activeOpening(g) && v.approach === 'compromise' && v.reaction === 'cooperate') {
+    const before = g.patience;
+    const wasAngry = g.angry;
+    const connected = takeOpening(g);
+    return { saved: connected.saved, patienceDelta: g.patience - before, angryTriggered: !wasAngry && g.angry, repeated: false, bonus: true, weaknessHit: false, peeveHit: false, wit: 0, vibe: 'deal', note: `CONNECTED! Your trick made the deal possible. ${connected.saved}s saved.` };
+  }
   const repeated = g.approaches.includes(v.approach);
   const prevPatience = g.patience;
   const wasAngry = g.angry;

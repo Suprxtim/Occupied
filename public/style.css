@@ -3017,3 +3017,123 @@ dialog > .text-button {
     padding: 5px 9px;
   }
 }
+
+/* ==========================================================================
+   Phase 2: AI Scenario Director & Async Group-Chat Roast
+   ========================================================================== */
+.mission {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.scenario-badge {
+  font: 700 8.5px var(--display);
+  letter-spacing: 0.8px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eaf1e1;
+  color: #365028;
+  border: 1px solid #697a5a;
+  white-space: nowrap;
+}
+
+.scenario-line {
+  flex: 1 0 100%;
+  margin: 0;
+  font: 500 12px/1.35 var(--body);
+  color: #5f5848;
+}
+
+.scenario-line strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+#start.is-loading,
+#again.is-loading {
+  cursor: wait;
+  opacity: 0.85;
+  animation: phase2-pulse 1.15s ease-in-out infinite;
+}
+
+.chat-head-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 68%;
+  justify-content: flex-end;
+}
+
+.chat-head-right .chat-nickname {
+  max-width: 100%;
+}
+
+.roast-status {
+  font: 700 8.5px/1.2 var(--display);
+  letter-spacing: 0.65px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 250, 240, 0.35);
+  background: rgba(255, 250, 240, 0.14);
+  color: #f3eddf;
+}
+
+.roast-status.is-loading {
+  animation: phase2-pulse 1.1s ease-in-out infinite;
+}
+
+.roast-status.is-ai {
+  background: #eaf1e1;
+  color: #2f4d21;
+  border-color: #7d966d;
+}
+
+.chat-nickname.is-updated {
+  animation: nickname-pop 0.32s cubic-bezier(0.2, 1.4, 0.35, 1) both;
+}
+
+@keyframes phase2-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.58; }
+}
+
+@keyframes nickname-pop {
+  0% { transform: scale(0.92); opacity: 0.65; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@media (max-width: 650px) {
+  .scenario-badge {
+    font-size: 7.5px;
+    padding: 1px 6px;
+  }
+  .scenario-line {
+    font-size: 10px;
+    line-height: 1.25;
+  }
+  .chat-head-right {
+    max-width: 66%;
+    gap: 4px;
+  }
+  .roast-status {
+    font-size: 7.5px;
+    padding: 2px 5px;
+  }
+}
+/* Rivalry: one contextual action, readable without sound. */
+.rivalry-memory { padding: 9px 12px; margin: 6px 0; border-left: 3px solid #f4b942; background: #fff3d4; color: #442c19; font-size: 13px; line-height: 1.4; }
+.opening-action { width: 100%; padding: 13px; border: 2px solid #173c30; border-radius: 12px; background: #b9f569; color: #132d21; font: inherit; font-weight: 800; cursor: pointer; box-shadow: 0 4px 0 #173c30; }
+.opening-action:hover { background: #d4ff9d; }
+.opening-action:focus-visible { outline: 3px solid #111; outline-offset: 3px; }
+.trick-effect { position: absolute; top: 12px; left: 8%; right: 8%; z-index: 12; padding: 10px; background: #ffe46a; border: 2px solid #342019; border-radius: 8px; color: #342019; text-align: center; font-weight: 900; pointer-events: none; }
+.scene[data-opening="valve"] .steam { opacity: 0 !important; }
+.scene[data-opening="valve"] { box-shadow: inset 0 0 70px #9cdef0; }
+.scene[data-opening="router"] .stage-fx-phone { opacity: 0 !important; }
+.scene[data-opening="router"] { box-shadow: inset 0 0 70px #d7a0e9; }
+.scene[data-opening="bell"] { box-shadow: inset 0 0 70px #ffe46a; }
+.is-blocked { opacity: .55; filter: grayscale(1); }
+#next-encounter { display: block; margin: 14px auto 4px; padding: 12px; }
+[hidden].opening-action, [hidden].rivalry-memory, [hidden].trick-effect { display: none !important; }

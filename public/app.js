@@ -1,4 +1,5 @@
 import {
+  CONSEQUENCES, activeOpening, takeOpening, nextConsequence, rivalrySnapshot,
   ROUND_LIMIT,
   MAX_ROUND,
   PROP_BUDGET,
@@ -23,12 +24,33 @@ import {
   resolveEvent,
   listenAtDoor,
   nicknameOf,
+  pickFallbackScenario,
+  validScenario,
+  validRoast,
 } from './game.js';
 import { NEGOTIATION_TIMING } from './network.js';
 import { GameAudio } from './audio.js';
 import { RohanVoice } from './voice.js';
 
 const $ = id => document.getElementById(id);
+let rematchSetup = null;
+function memoryKey(name, habit) { return `occupied.rivalry.${JSON.stringify([name, habit])}`; }
+function readMemory(name, habit) {
+  try { const value = localStorage.getItem(memoryKey(name, habit)); return Object.hasOwn(CONSEQUENCES, value) ? value : null; } catch { return null; }
+}
+function renderRivalry() {
+  const opening = activeOpening(game);
+  const button = $('opening-action');
+  button.hidden = !opening;
+  button.disabled = busy || !running;
+  if (opening) button.textContent = `${opening.label}  · −4s${opening.cost ? ' / −6 patience' : ''} · ${Math.ceil(opening.expires - game.elapsed)}s`;
+  const banner = $('rivalry-memory');
+  banner.hidden = !game.consequence;
+  banner.textContent = CONSEQUENCES[game.consequence] || '';
+  $('scene').dataset.opening = opening?.id || '';
+  $('trick-effect').hidden = !opening;
+  $('trick-effect').textContent = opening?.effect || '';
+}
 const prefersReducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const STAGES = {
@@ -112,7 +134,15 @@ let propOutcomes = {};
 let shownWeakness = false;
 let shownPeeve = false;
 let lastShareText = '';
+let latestShareData = null;
 let copyResetTimer = 0;
+let startingRound = false;
+let roastRound = 0;
+let scenarioController = null;
+let roastController = null;
+
+const SCENARIO_TIMEOUT_MS = 3800;
+const ROAST_TIMEOUT_MS = 5000;
 
 // Synthesized audio (starts muted unless user previously opted in).
 const audio = new GameAudio();
@@ -549,6 +579,251 @@ function applyRoommateCopy() {
   if (msgInput) msgInput.placeholder = `Meme, bluff, or plead with ${name}… (Enter to send)`;
 }
 
+function setStartButtonsLoading(loading) {
+  const startBtn = $('start');
+  const againBtn = $('again');
+  if (startBtn) {
+    startBtn.disabled = loading;
+    startBtn.classList.toggle('is-loading', loading);
+    startBtn.setAttribute('aria-busy', String(loading));
+    if (loading) {
+      startBtn.replaceChildren(document.createTextNode('Peeking under the door…'));
+    } else {
+      const arrow = document.createElement('span');
+      arrow.textContent = '→';
+      startBtn.replaceChildren(document.createTextNode("I can't hold it! "), arrow);
+    }
+  }
+  if (againBtn) {
+    againBtn.disabled = loading;
+    againBtn.classList.toggle('is-loading', loading);
+    againBtn.setAttribute('aria-busy', String(loading));
+    if (loading) {
+      againBtn.replaceChildren(document.createTextNode('Peeking under the door…'));
+    } else {
+      const icon = document.createElement('span');
+      icon.setAttribute('aria-hidden', 'true');
+      icon.textContent = '↻';
+      againBtn.replaceChildren(document.createTextNode('Rematch · same situation '), icon);
+    }
+  }
+}
+
+function rawQuickOptionText(approach, stage = stageOf(game)) {
+  const custom = game.scenario?.quickOptions?.[approach];
+  if (typeof custom === 'string' && custom.trim()) {
+    return custom.trim().replace(/^[“"]+|[”"]+$/g, '').trim();
+  }
+  if (approach === 'urgent') return `Please hurry! I desperately need to ${game.emergency === 'pee' ? 'pee' : 'poop'}.`;
+  if (approach === 'compromise') return 'I will clean the bathroom tonight if you let me in now. Deal?';
+  return activityPromptForStage(stage);
+}
+
+function displayQuickOptionText(approach) {
+  const custom = game.scenario?.quickOptions?.[approach];
+  if (typeof custom === 'string' && custom.trim()) {
+    const trimmed = custom.trim();
+    return /^[“"].*[”"]$/.test(trimmed) ? trimmed : `“${trimmed}”`;
+  }
+  return QUICK_SAY_DEFAULT[approach];
+}
+
+function applyScenarioVisuals(scenario) {
+  const p = PERSONALITIES[game.personality] || PERSONALITIES.distracted;
+  const sticky = typeof scenario?.stickyNote === 'string' && scenario.stickyNote.trim()
+    ? scenario.stickyNote.trim()
+    : (p.doorNote || '');
+  $('door-note').textContent = sticky;
+
+  const lineEl = $('scenario-line');
+  if (lineEl) {
+    const excuse = typeof scenario?.excuse === 'string' ? scenario.excuse.trim() : '';
+    if (excuse) {
+      const lead = document.createElement('strong');
+      lead.textContent = "Today's excuse: ";
+      lineEl.replaceChildren(lead, document.createTextNode(excuse));
+      lineEl.hidden = false;
+    } else {
+      lineEl.replaceChildren();
+      lineEl.hidden = true;
+    }
+  }
+
+  const badgeEl = $('scenario-badge');
+  if (badgeEl) {
+    badgeEl.hidden = scenario?.mode !== 'ai';
+  }
+}
+
+function clearScenarioVisuals() {
+  const lineEl = $('scenario-line');
+  if (lineEl) {
+    lineEl.replaceChildren();
+    lineEl.hidden = true;
+  }
+  const badgeEl = $('scenario-badge');
+  if (badgeEl) badgeEl.hidden = true;
+}
+
+function cancelScenarioFetch() {
+  if (scenarioController) {
+    try { scenarioController.abort(); } catch {}
+    scenarioController = null;
+  }
+}
+
+function cancelRoastFetch() {
+  if (roastController) {
+    try { roastController.abort(); } catch {}
+    roastController = null;
+  }
+}
+
+async function fetchScenarioForStart(personality, emergencyType, name, habit, round) {
+  const fallback = () => pickFallbackScenario(personality, name);
+  if (apiStatusMode !== 'ai') return fallback();
+
+  cancelScenarioFetch();
+  const controller = new AbortController();
+  scenarioController = controller;
+  const timer = setTimeout(() => controller.abort(), SCENARIO_TIMEOUT_MS);
+
+  try {
+    const res = await fetch('/api/scenario', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify({
+        personality,
+        emergency: emergencyType,
+        roommateName: name,
+        habit,
+      }),
+    });
+    if (round !== generation) return null;
+    if (!res.ok) return fallback();
+    const data = await res.json();
+    if (round !== generation) return null;
+    if (!validScenario(data)) return fallback();
+    return data;
+  } catch {
+    if (round !== generation) return null;
+    return fallback();
+  } finally {
+    clearTimeout(timer);
+    if (scenarioController === controller) scenarioController = null;
+  }
+}
+
+function renderGroupChatBubbles(lines) {
+  const body = $('group-chat-body');
+  if (!body) return;
+  const nodes = (Array.isArray(lines) ? lines : []).slice(0, 2).map(item => {
+    const senderRaw = String(item?.sender || '').trim();
+    const isMe = senderRaw.toUpperCase() === 'YOU';
+    const bubble = document.createElement('div');
+    bubble.className = `chat-bubble ${isMe ? 'chat-bubble-me' : 'chat-bubble-them'}`;
+    const sender = document.createElement('span');
+    sender.className = 'chat-sender';
+    sender.textContent = senderRaw ? senderRaw.toUpperCase() : (isMe ? 'YOU' : roommateName().toUpperCase());
+    const text = document.createElement('p');
+    text.textContent = String(item?.text || '');
+    bubble.append(sender, text);
+    return bubble;
+  });
+  body.replaceChildren(...nodes);
+}
+
+function buildShareText(data) {
+  if (!data) return '';
+  const statusIcon = data.won ? '🚪 Unlocked!' : '💦 Occupied!';
+  const summaryParts = [...(data.propTokens || []), `🌊${data.surgesCleared ?? 0}`, statusIcon];
+  const lines = [
+    `OCCUPIED! — Rank ${data.rank} (${data.elapsed}s vs ${data.roommateName})`,
+    `“${data.nickname}”`,
+    summaryParts.join('  '),
+  ];
+  if (Array.isArray(data.leakLines) && data.leakLines.length > 0) {
+    for (const entry of data.leakLines.slice(0, 2)) {
+      if (entry?.text) lines.push(`${String(entry.sender || '').toUpperCase()}: ${entry.text}`);
+    }
+  } else if (data.highlightPlayer) {
+    lines.push(`"${data.highlightPlayer}"`);
+  }
+  return lines.join('\n');
+}
+
+async function fetchRoastAsync(round, payload) {
+  const statusEl = $('roast-status');
+  if (statusEl) {
+    statusEl.textContent = 'Writing leak…';
+    statusEl.className = 'roast-status is-loading';
+    statusEl.hidden = false;
+  }
+
+  cancelRoastFetch();
+  const controller = new AbortController();
+  roastController = controller;
+  const timer = setTimeout(() => controller.abort(), ROAST_TIMEOUT_MS);
+
+  try {
+    const res = await fetch('/api/roast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: controller.signal,
+      body: JSON.stringify(payload),
+    });
+    if (round !== generation || round !== roastRound || !$('result')?.open) return;
+    if (!res.ok) {
+      if (statusEl) statusEl.hidden = true;
+      return;
+    }
+    const data = await res.json();
+    if (round !== generation || round !== roastRound || !$('result')?.open) return;
+    if (!validRoast(data)) {
+      if (statusEl) statusEl.hidden = true;
+      return;
+    }
+
+    const nicknameEl = $('result-nickname');
+    if (nicknameEl) {
+      nicknameEl.textContent = data.nickname;
+      nicknameEl.classList.remove('is-updated');
+      void nicknameEl.offsetWidth;
+      nicknameEl.classList.add('is-updated');
+    }
+
+    const lines = data.chatLines.slice(0, 2);
+    renderGroupChatBubbles(lines);
+
+    if (latestShareData) {
+      latestShareData = {
+        ...latestShareData,
+        nickname: data.nickname,
+        leakLines: lines,
+      };
+      lastShareText = buildShareText(latestShareData);
+    }
+
+    if (statusEl) {
+      if (data.mode === 'ai') {
+        statusEl.textContent = 'AI ROAST';
+        statusEl.className = 'roast-status is-ai';
+        statusEl.hidden = false;
+      } else {
+        statusEl.hidden = true;
+      }
+    }
+  } catch {
+    if (round === generation && round === roastRound && statusEl) {
+      statusEl.hidden = true;
+    }
+  } finally {
+    clearTimeout(timer);
+    if (roastController === controller) roastController = null;
+  }
+}
+
 function applyPersonalityVisuals(key) {
   const p = PERSONALITIES[key] || PERSONALITIES.distracted;
   $('personality-name').textContent = p.name;
@@ -672,6 +947,7 @@ function updateHolding(next) {
 }
 
 function renderPropsBar() {
+  renderRivalry();
   const usedMap = game.propsUsed && typeof game.propsUsed === 'object' ? game.propsUsed : {};
   const tricksLeft = Math.max(0,PROP_BUDGET - Object.keys(usedMap).length);
   $('props-left').textContent = `Tricks: ${tricksLeft} left. Timing matters.`;
@@ -681,13 +957,18 @@ function renderPropsBar() {
     const outcome = propOutcomes[id];
     const used = Boolean(outcome?.used || usedMap[id]);
     const hit = Boolean(outcome?.hit);
-    btn.disabled = !running || busy || game.status !== 'playing' || used || tricksLeft === 0;
+    const blocked = id === 'router' && game.consequence === 'router';
+    btn.disabled = !running || busy || game.status !== 'playing' || used || tricksLeft === 0 || blocked;
+    btn.classList.toggle('is-blocked', blocked);
     btn.classList.toggle('is-used', used);
     btn.classList.toggle('is-hit', used && hit);
     btn.classList.toggle('is-miss', used && outcome && !hit);
     const badge = btn.querySelector('.prop-badge');
     if (badge) {
-      if (used) {
+      if (blocked) {
+        badge.hidden = false;
+        badge.textContent = 'MOVED';
+      } else if (used) {
         badge.hidden = false;
         badge.textContent = outcome ? (hit ? 'HIT!' : 'MISS') : 'USED';
       } else {
@@ -847,7 +1128,7 @@ function render() {
   $('scene').dataset.stage = stage;
   document.documentElement.style.setProperty('--clock-angle', `${(urgency / 100) * 360}deg`);
 
-  audio.setScene(stage, running && !busy && !document.hidden && game.status === 'playing');
+  audio.setScene(stage, running && !busy && !document.hidden && game.status === 'playing' && !['router', 'valve'].includes(activeOpening(game)?.id));
   $('mobile-stage').textContent = busy ? 'LISTENING · PAUSED' : surgeActive ? 'HOLD IT! (SPACE)' : label.slice(5);
   $('stage-label').textContent = label;
   $('cue-text').textContent = cue;
@@ -902,7 +1183,7 @@ function render() {
     b.classList.toggle('used', used);
     const labelSpan = b.querySelector('span');
     if (labelSpan) {
-      labelSpan.textContent = QUICK_SAY_DEFAULT[type];
+      labelSpan.textContent = displayQuickOptionText(type);
     }
   });
 
@@ -919,29 +1200,59 @@ function render() {
   renderTranscript();
 }
 
-function start() {
+async function start(mode) {
+  if (startingRound) return;
+  const replay = mode === 'rematch' && rematchSetup ? structuredClone(rematchSetup) : null;
   voice.stop();
   audio.unlock().then(ok => {
     audioBlocked = audio.enabled && !ok;
     soundLabel();
     render();
   });
+  cancelScenarioFetch();
+  cancelRoastFetch();
   generation++;
+  const round = generation;
   busy = false;
+  startingRound = true;
+  setStartButtonsLoading(true);
+
+  const selectedPersonality = replay?.personality || $('personality').value;
+  if (replay) emergency = replay.emergency;
+  const rawName = $('roommate-name')?.value || '';
+  const rawHabit = $('roommate-habit')?.value || '';
+  const cleanName = replay?.roommateName || cleanRoommateName(rawName);
+  const cleanHabit = replay ? replay.habit : cleanRoommateHabit(rawHabit);
+  saveRoommatePrefs(rawName, rawHabit);
+
+  let scenario = null;
+  try {
+    scenario = replay?.scenario || await fetchScenarioForStart(selectedPersonality, emergency, cleanName, cleanHabit, round);
+  } finally {
+    if (round === generation) {
+      startingRound = false;
+      setStartButtonsLoading(false);
+    }
+  }
+  if (round !== generation || !scenario) return;
+
+  if ($('result')?.open) $('result').close();
   running = true;
   isHolding = false;
   propOutcomes = {};
   shownWeakness = false;
   shownPeeve = false;
-  const rawName = $('roommate-name')?.value || '';
-  const rawHabit = $('roommate-habit')?.value || '';
-  saveRoommatePrefs(rawName, rawHabit);
   document.body.classList.remove('is-lobby');
   document.body.classList.add('is-playing');
-  game = createGame(emergency, $('personality').value, {
-    roommateName: cleanRoommateName(rawName),
-    habit: cleanRoommateHabit(rawHabit),
+  game = createGame(emergency, selectedPersonality, {
+    ...(replay || {}),
+    roommateName: cleanName,
+    habit: cleanHabit,
+    scenario,
+    consequence: replay ? replay.consequence : readMemory(cleanName, cleanHabit),
   });
+  rematchSetup = rivalrySnapshot(game);
+  if (!replay) { try { localStorage.removeItem(memoryKey(cleanName, cleanHabit)); } catch {} }
   setHolding(game, false);
   last = performance.now();
   shownStage = '';
@@ -957,6 +1268,7 @@ function start() {
   $('scene-status').innerHTML = '<i></i> OCCUPIED';
   $('door-tag').textContent = 'IN USE';
   applyPersonalityVisuals(game.personality);
+  applyScenarioVisuals(game.scenario || scenario);
   applyRoommateCopy();
 
   const emergencyEl = $('emergency-label');
@@ -966,7 +1278,8 @@ function start() {
   $('message').value = '';
   $('char-count').textContent = '0 / 140';
   applyStatusBadge();
-  speak(PERSONALITIES[game.personality].line);
+  const introLine = game.scenario?.introLine || scenario.introLine || PERSONALITIES[game.personality].line;
+  speak(game.consequence ? CONSEQUENCES[game.consequence].split('”')[0].replace('“', '') : introLine);
   feedback(`${roommateName()} doesn’t know you’re waiting. Knock first.`);
   render();
   $('mission').scrollIntoView({
@@ -977,7 +1290,12 @@ function start() {
 
 function backToLobby() {
   voice.stop();
+  cancelScenarioFetch();
+  cancelRoastFetch();
   generation++;
+  roastRound = generation;
+  startingRound = false;
+  setStartButtonsLoading(false);
   running = false;
   busy = false;
   isHolding = false;
@@ -995,6 +1313,9 @@ function backToLobby() {
   shownStage = '';
   clearToasts();
   clearVibeStamp();
+  clearScenarioVisuals();
+  const roastStatusEl = $('roast-status');
+  if (roastStatusEl) roastStatusEl.hidden = true;
   $('speech').classList.remove('thinking');
 
   document.body.classList.remove('is-playing');
@@ -1015,30 +1336,6 @@ function backToLobby() {
   feedback('Knock first. Then choose what to say.');
   render();
   $('start').focus();
-}
-
-function buildShareText(rank, title) {
-  const name = roommateName();
-  const usedMap = game.propsUsed && typeof game.propsUsed === 'object' ? game.propsUsed : {};
-  const propTokens = [];
-  for (const id of PROP_ORDER) {
-    const def = getPropDef(id);
-    const outcome = propOutcomes[id];
-    if (outcome?.used || usedMap[id]) {
-      propTokens.push(`${def.icon}${outcome?.hit ? '✓' : '×'}`);
-    }
-  }
-  const statusIcon = game.status === 'won' ? '🚪 Unlocked!' : '💦 Occupied!';
-  const summaryParts = [...propTokens, `🌊${game.surgesCleared ?? 0}`, statusIcon];
-  const lines = [
-    `OCCUPIED! — Rank ${rank} (${Math.floor(game.elapsed)}s vs ${name})`,
-    `“${title}”`,
-    summaryParts.join('  '),
-  ];
-  if (game.highlight?.player) {
-    lines.push(`"${game.highlight.player}"`);
-  }
-  return lines.join('\n');
 }
 
 async function copyText(text) {
@@ -1070,6 +1367,13 @@ function end() {
   if (!running || game.status === 'playing') return;
   updateHolding(false);
   running = false;
+  const consequence = nextConsequence(game);
+  try {
+    const key = memoryKey(game.roommateName, game.habit);
+    if (consequence) localStorage.setItem(key, consequence);
+    else localStorage.removeItem(key);
+  } catch {}
+  $('rivalry-result').textContent = consequence ? `Next encounter: ${CONSEQUENCES[consequence]}` : 'Rematch keeps the same clues and weakness. Next encounter brings a new situation.';
   const won = game.status === 'won';
   const name = roommateName();
   if (won) {
@@ -1120,20 +1424,36 @@ function end() {
   $('result-peeve').textContent = formatTrait(game.peeve);
 
   const nicknameEl = $('result-nickname');
-  if (nicknameEl) nicknameEl.textContent = title;
-
-  const senderEl = $('chat-roommate-sender');
-  if (senderEl) senderEl.textContent = name.toUpperCase();
+  if (nicknameEl) {
+    nicknameEl.textContent = title;
+    nicknameEl.classList.remove('is-updated');
+  }
 
   const highlight = game.highlight;
-  const playerBubble = $('chat-player-line');
-  const replyBubble = $('chat-roommate-line');
   const vibeEl = $('chat-vibe-pill');
   const metaEl = $('chat-meta-tag');
+  const localLines = highlight && highlight.player && highlight.reply
+    ? [
+        { sender: 'YOU', text: `“${highlight.player}”` },
+        { sender: name.toUpperCase(), text: `“${highlight.reply}”` },
+      ]
+    : [
+        {
+          sender: 'YOU',
+          text: won
+            ? `*silently survives ${Math.floor(game.elapsed)}s outside the door*`
+            : `*loses dignity after ${Math.floor(game.elapsed)}s*`,
+        },
+        {
+          sender: name.toUpperCase(),
+          text: won
+            ? '“Bathroom’s free. What’s the rush?”'
+            : '“Wait… are you okay out there? I’m still not done.”',
+        },
+      ];
+  renderGroupChatBubbles(localLines);
 
   if (highlight && highlight.player && highlight.reply) {
-    if (playerBubble) playerBubble.textContent = `“${highlight.player}”`;
-    if (replyBubble) replyBubble.textContent = `“${highlight.reply}”`;
     const vibeLabel = VIBE_LABELS[highlight.vibe];
     if (vibeLabel) {
       vibeEl.textContent = vibeLabel;
@@ -1145,22 +1465,36 @@ function end() {
     }
     if (metaEl) metaEl.textContent = highlight.saved > 0 ? `MVP quote · -${highlight.saved}s` : 'Best attempt';
   } else {
-    if (playerBubble) {
-      playerBubble.textContent = won
-        ? `*silently survives ${Math.floor(game.elapsed)}s outside the door*`
-        : `*loses dignity after ${Math.floor(game.elapsed)}s*`;
-    }
-    if (replyBubble) {
-      replyBubble.textContent = won
-        ? '“Bathroom’s free. What’s the rush?”'
-        : '“Wait… are you okay out there? I’m still not done.”';
-    }
     vibeEl.hidden = true;
     vibeEl.removeAttribute('data-vibe');
     if (metaEl) metaEl.textContent = `${propsHit}/${propsTotal} props · ${game.surgesCleared ?? 0} waves`;
   }
 
-  lastShareText = buildShareText(rank, title);
+  const usedMap = game.propsUsed && typeof game.propsUsed === 'object' ? game.propsUsed : {};
+  const propTokens = [];
+  for (const id of PROP_ORDER) {
+    const def = getPropDef(id);
+    const outcome = propOutcomes[id];
+    if (outcome?.used || usedMap[id]) {
+      propTokens.push(`${def.icon}${outcome?.hit ? '✓' : '×'}`);
+    }
+  }
+  latestShareData = {
+    won,
+    rank,
+    elapsed: Math.floor(game.elapsed),
+    roommateName: name,
+    nickname: title,
+    propTokens,
+    surgesCleared: game.surgesCleared ?? 0,
+    highlightPlayer: highlight?.player || '',
+    leakLines: null,
+  };
+  lastShareText = buildShareText(latestShareData);
+
+  const roastStatusEl = $('roast-status');
+  if (roastStatusEl) roastStatusEl.hidden = true;
+
   const copyBtn = $('copy-result');
   if (copyBtn) {
     clearTimeout(copyResetTimer);
@@ -1169,7 +1503,7 @@ function end() {
   }
 
   $('result-tip').textContent = won
-    ? 'New emergency. Different roommate traits. Same very human problem.'
+    ? 'Beat your time with the same setup, or face the next encounter.'
     : game.saved === 0
       ? 'Time your hallway props to the door cues and hold Space through cramp waves.'
       : game.angry
@@ -1179,6 +1513,27 @@ function end() {
   render();
   playEndingSfx(won);
   $('result').showModal();
+
+  cancelRoastFetch();
+  roastRound = generation;
+  if (apiStatusMode === 'ai') {
+    fetchRoastAsync(roastRound, {
+      won,
+      elapsed: Math.floor(game.elapsed),
+      patience: game.patience,
+      rank,
+      emergency: game.emergency,
+      roommateName: name,
+      habit: game.habit || '',
+      excuse: game.scenario?.excuse || '',
+      propsHit,
+      surgesCleared: game.surgesCleared ?? 0,
+      eventOutcome: game.eventOutcome || null,
+      highlightPlayer: highlight?.player || '',
+      highlightReply: highlight?.reply || '',
+      nicknameFallback: title,
+    });
+  }
 }
 
 // --- Event Listeners ---
@@ -1212,8 +1567,19 @@ $('shuffle-personality').addEventListener('click', () => {
 $('start').addEventListener('click', start);
 $('restart').addEventListener('click', backToLobby);
 $('again').addEventListener('click', () => {
-  $('result').close();
-  start();
+  start('rematch');
+});
+$('next-encounter').addEventListener('click', () => start('next'));
+$('opening-action').addEventListener('click', () => {
+  if (!running || busy) return;
+  const result = takeOpening(game);
+  if (!result.ok) return;
+  game.history.push({ role: 'player', text: result.label }, { role: 'roommate', text: result.reply });
+  speak(result.reply);
+  playNegotiationSting(true);
+  spawnToast(`CONNECTED! Door ${result.saved}s sooner`, 'good');
+  feedback(`Trick + deal: ${result.saved}s saved${result.cost ? ', −6 patience' : ''}.`, 'positive');
+  render(); end();
 });
 $('close-result').addEventListener('click', () => {
   $('result').close();
@@ -1466,12 +1832,7 @@ document.querySelectorAll('[data-say]').forEach(b => {
     if (b.disabled || b.hidden || busy || !running || !game.heard || game.messages <= 0 || game.status !== 'playing') return;
     const approach = b.dataset.say;
     const stage = stageOf(game);
-    const lines = {
-      urgent: `Please hurry! I desperately need to ${game.emergency === 'pee' ? 'pee' : 'poop'}.`,
-      compromise: 'I will clean the bathroom tonight if you let me in now. Deal?',
-      activity: activityPromptForStage(stage),
-    };
-    const message = lines[approach];
+    const message = rawQuickOptionText(approach, stage);
     const verdict = quickVerdict(approach, stage, game.personality);
     if (!validVerdict(verdict)) return;
 
@@ -1550,8 +1911,11 @@ $('negotiation-form').addEventListener('submit', async e => {
         weakness: game.traitRevealed?.weakness ? game.weakness : null,
         peeve: game.traitRevealed?.peeve ? game.peeve : null,
         activeEvent: game.event?.id || null,
+        opening: activeOpening(game)?.id || null,
+        consequence: game.consequence,
         roommateName: game.roommateName,
         habit: game.habit,
+        excuse: game.scenario?.excuse || '',
       }),
     });
     if (!response.ok) {

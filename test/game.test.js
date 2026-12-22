@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createGame, tick, knock, negotiate, stageOf, score, rankOf, nicknameOf, urgencyDisplay, setHolding, drainEvents, useProp, resolveEvent, waitBeat, listenAtDoor, MAX_ROUND, ROUND_LIMIT, OCCUPANT_BASE, KNOCK_COOLDOWN, PROP_BUDGET, TRAIT_POOL, HALLWAY_PROPS, CRISIS_EVENTS, PERSONALITIES, APPROACHES, VIBES, MEME_PROMPTS, quickVerdict, validVerdict, unavailableReply } from '../public/game.js';
+import { createGame, tick, knock, negotiate, stageOf, score, rankOf, nicknameOf, urgencyDisplay, setHolding, drainEvents, useProp, resolveEvent, waitBeat, listenAtDoor, MAX_ROUND, ROUND_LIMIT, OCCUPANT_BASE, KNOCK_COOLDOWN, PROP_BUDGET, TRAIT_POOL, HALLWAY_PROPS, CRISIS_EVENTS, PERSONALITIES, APPROACHES, VIBES, MEME_PROMPTS, FALLBACK_SCENARIOS, validScenario, validRoast, pickFallbackScenario, quickVerdict, validVerdict, unavailableReply } from '../public/game.js';
 import handler, { validateInput, fallback, getNegotiation, resetProviderState } from '../api/negotiate.js';
+import scenarioHandler, { validateScenarioInput, getScenario } from '../api/scenario.js';
+import roastHandler, { validateRoastInput, getRoast } from '../api/roast.js';
 import statusHandler from '../api/status.js';
 import { NEGOTIATION_TIMING } from '../public/network.js';
 const verdict = (approach, reaction = 'cooperate') => ({ approach, reaction, reply: 'Okay, I will hurry.' });
@@ -825,4 +827,302 @@ test('nicknameOf returns The Unfortunate on loss and earned titles on win', () =
   assert.equal(nicknameOf({ status: 'won', propsUsed: {}, propHits: 0, surgesCleared: 1, patience: 75 }), 'Porcelain Diplomat');
   assert.equal(nicknameOf({ status: 'won', propsUsed: {}, propHits: 0, surgesCleared: 0, patience: 0, angry: true }), 'Chaos Negotiator');
   assert.equal(nicknameOf({ status: 'won', propsUsed: {}, propHits: 0, surgesCleared: 0, patience: 50, angry: false }), 'Hallway Survivor');
+});
+test('FALLBACK_SCENARIOS has 8 distinct valid scenarios and pickFallbackScenario returns fresh local copies', () => {
+  assert.equal(FALLBACK_SCENARIOS.length, 8);
+  const excuses = new Set();
+  for (const s of FALLBACK_SCENARIOS) {
+    assert.equal(validScenario(s), true, `invalid fallback scenario: ${s.excuse}`);
+    assert.notEqual(s.weakness, s.peeve);
+    excuses.add(s.excuse);
+  }
+  assert.equal(excuses.size, 8);
+
+  const snapshot = JSON.stringify(FALLBACK_SCENARIOS);
+  const a = pickFallbackScenario('distracted', 'Priya');
+  const b = pickFallbackScenario('distracted', 'Priya');
+  assert.equal(a.mode, 'local');
+  assert.equal(validScenario(a), true);
+  assert.equal(validScenario(b), true);
+  assert.notEqual(a.excuse, b.excuse);
+  a.excuse = 'mutated!';
+  a.quickOptions.urgent = 'mutated!';
+  assert.equal(JSON.stringify(FALLBACK_SCENARIOS), snapshot);
+});
+test('validScenario and validRoast accept valid payloads and reject invalid ones', () => {
+  const sampleScenario = {
+    excuse: 'Debating soup etiquette in the mirror.',
+    stickyNote: 'Soup court',
+    introLine: 'Hold on, the gavel is about to drop!',
+    overheardClue: 'A decent snack could honestly overturn this whole ruling.',
+    weakness: 'compromise',
+    peeve: 'urgent',
+    quickOptions: {
+      urgent: 'I am about to burst right outside!',
+      compromise: 'Come out and I will share garlic bread.',
+      activity: 'Hold court in the kitchen instead!',
+    },
+  };
+  assert.equal(validScenario(sampleScenario), true);
+  assert.equal(validScenario(null), false);
+  assert.equal(validScenario({ ...sampleScenario, excuse: '   ' }), false);
+  assert.equal(validScenario({ ...sampleScenario, excuse: 'x'.repeat(111) }), false);
+  assert.equal(validScenario({ ...sampleScenario, stickyNote: 'x'.repeat(25) }), false);
+  assert.equal(validScenario({ ...sampleScenario, introLine: 'x'.repeat(161) }), false);
+  assert.equal(validScenario({ ...sampleScenario, overheardClue: 'x'.repeat(161) }), false);
+  assert.equal(validScenario({ ...sampleScenario, weakness: 'invalid' }), false);
+  assert.equal(validScenario({ ...sampleScenario, peeve: sampleScenario.weakness }), false);
+  assert.equal(validScenario({ ...sampleScenario, quickOptions: { ...sampleScenario.quickOptions, urgent: '' } }), false);
+  assert.equal(validScenario({ ...sampleScenario, quickOptions: { ...sampleScenario.quickOptions, activity: 'x'.repeat(121) } }), false);
+  assert.equal(validScenario({ ...sampleScenario, quickOptions: null }), false);
+
+  const sampleRoast = {
+    nickname: 'Porcelain Negotiator',
+    chatLines: [
+      { sender: 'Rohan', text: 'Next time I am locking the Wi-Fi box too.' },
+      { sender: 'You', text: 'Bold talk for someone defeated by garlic bread.' },
+    ],
+  };
+  assert.equal(validRoast(sampleRoast), true);
+  assert.equal(validRoast(null), false);
+  assert.equal(validRoast({ ...sampleRoast, nickname: '' }), false);
+  assert.equal(validRoast({ ...sampleRoast, nickname: 'x'.repeat(37) }), false);
+  assert.equal(validRoast({ ...sampleRoast, chatLines: [sampleRoast.chatLines[0]] }), false);
+  assert.equal(validRoast({ ...sampleRoast, chatLines: [...sampleRoast.chatLines, sampleRoast.chatLines[0]] }), false);
+  assert.equal(validRoast({ ...sampleRoast, chatLines: [{ sender: '', text: 'hi' }, sampleRoast.chatLines[1]] }), false);
+  assert.equal(validRoast({ ...sampleRoast, chatLines: [{ sender: 'x'.repeat(25), text: 'hi' }, sampleRoast.chatLines[1]] }), false);
+  assert.equal(validRoast({ ...sampleRoast, chatLines: [{ sender: 'Rohan', text: 'x'.repeat(141) }, sampleRoast.chatLines[1]] }), false);
+});
+test('createGame adopts valid scenario traits and listenAtDoor surfaces overheardClue without revealing', () => {
+  const custom = { ...FALLBACK_SCENARIOS[0], weakness: 'humor', peeve: 'bluff', overheardClue: 'Honestly a sharp pun ruins my entire poker face.' };
+  const g = createGame('pee', 'considerate', { scenario: custom, surgeAt: 99, crisisAt: 99 });
+  assert.equal(g.weakness, 'humor');
+  assert.equal(g.peeve, 'bluff');
+  assert.equal(g.scenario.excuse, custom.excuse);
+
+  const heard = listenAtDoor(g);
+  assert.equal(heard.hinted, 'weakness');
+  assert.equal(heard.clue, custom.overheardClue);
+  assert.equal(g.traitRevealed.weakness, false);
+  assert.equal(g.traitRevealed.peeve, false);
+
+  const overridden = createGame('pee', 'considerate', { scenario: custom, weakness: 'bluff', peeve: 'urgent' });
+  assert.equal(overridden.weakness, 'bluff');
+  assert.equal(overridden.peeve, 'urgent');
+
+  const noScenario = createGame('pee', 'considerate', { scenario: { excuse: '' } });
+  assert.equal(noScenario.scenario, null);
+});
+test('validateScenarioInput and getScenario handle AI, timeout fallback, keyless scripted, and handler guards', async () => {
+  assert.equal(validateScenarioInput(null), null);
+  assert.equal(validateScenarioInput({ personality: 'unknown', emergency: 'pee' }), null);
+  assert.equal(validateScenarioInput({ personality: 'distracted', emergency: 'lava' }), null);
+  const input = validateScenarioInput({
+    personality: 'territorial',
+    emergency: 'poop',
+    roommateName: '  Kabir\x00' + 'x'.repeat(30),
+    habit: '  sings opera\n' + 'y'.repeat(70),
+  });
+  assert.equal(input.roommateName.length, 20);
+  assert.ok(!/[\u0000-\u001F\u007F]/.test(input.roommateName));
+  assert.equal(input.habit.length, 60);
+
+  const scripted = await getScenario(input, { key: '' });
+  assert.equal(scripted.mode, 'scripted');
+  assert.equal(validScenario(scripted), true);
+
+  let sent;
+  const mockScenario = { ...FALLBACK_SCENARIOS[2] };
+  const ai = await getScenario(input, {
+    key: 'test-key',
+    fetcher: async (url, opts) => {
+      assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/interactions');
+      assert.equal(opts.headers['x-goog-api-key'], 'test-key');
+      assert.equal(opts.headers['Api-Revision'], '2026-05-20');
+      sent = JSON.parse(opts.body);
+      return {
+        ok: true,
+        json: async () => ({
+          status: 'completed',
+          steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify(mockScenario) }] }],
+        }),
+      };
+    },
+  });
+  assert.equal(ai.mode, 'ai');
+  assert.equal(sent.store, false);
+  assert.equal(sent.generation_config.max_output_tokens, 420);
+  assert.equal(sent.generation_config.thinking_level, 'minimal');
+  assert.equal(validScenario(ai), true);
+
+  const timedOut = await getScenario(input, {
+    key: 'test-key',
+    fetcher: async () => { throw new DOMException('timed out', 'TimeoutError'); },
+  });
+  assert.equal(timedOut.mode, 'fallback');
+  assert.equal(validScenario(timedOut), true);
+
+  const badJson = await getScenario(input, {
+    key: 'test-key',
+    fetcher: async () => ({ ok: true, json: async () => ({ status: 'completed', steps: [{ type: 'model_output', content: [{ type: 'text', text: '{oops' }] }] }) }),
+  });
+  assert.equal(badJson.mode, 'fallback');
+  assert.equal(validScenario(badJson), true);
+
+  const savedKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  try {
+    const getRes = mockRes();
+    await scenarioHandler({ method: 'GET', headers: {} }, getRes);
+    assert.equal(getRes.statusCode, 405);
+
+    const corsRes = mockRes();
+    await scenarioHandler({
+      method: 'POST',
+      headers: { host: 'localhost:3000', origin: 'https://evil.example' },
+      body: { personality: 'distracted', emergency: 'pee' },
+    }, corsRes);
+    assert.equal(corsRes.statusCode, 403);
+
+    const badRes = mockRes();
+    await scenarioHandler({ method: 'POST', headers: { host: 'localhost:3000' }, body: { personality: 'bad' } }, badRes);
+    assert.equal(badRes.statusCode, 400);
+
+    const okRes = mockRes();
+    await scenarioHandler({
+      method: 'POST',
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'x-forwarded-for': '198.51.100.88' },
+      body: { personality: 'considerate', emergency: 'pee', roommateName: 'Maya' },
+    }, okRes);
+    assert.equal(okRes.statusCode, 200);
+    assert.equal(okRes.headers['Cache-Control'], 'no-store');
+    assert.equal(okRes.body.mode, 'scripted');
+    assert.equal(validScenario(okRes.body), true);
+  } finally {
+    if (savedKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = savedKey;
+  }
+});
+test('validateRoastInput and getRoast handle AI, error fallback, keyless scripted, and handler guards', async () => {
+  assert.equal(validateRoastInput(null), null);
+  assert.equal(validateRoastInput({ won: 'yes', rank: 'A' }), null);
+  assert.equal(validateRoastInput({ won: true, rank: 'Z' }), null);
+
+  const input = validateRoastInput({
+    won: true,
+    rank: 'S',
+    elapsed: 999,
+    patience: -10,
+    emergency: 'poop',
+    roommateName: '  Dev\x07',
+    propsHit: 5,
+    surgesCleared: 99,
+    eventOutcome: 'solved',
+    highlightPlayer: 'p'.repeat(200),
+    highlightReply: 'r'.repeat(260),
+    nicknameFallback: '  ',
+  });
+  assert.equal(input.elapsed, 120);
+  assert.equal(input.patience, 0);
+  assert.equal(input.propsHit, 2);
+  assert.equal(input.surgesCleared, 10);
+  assert.equal(input.roommateName, 'Dev');
+  assert.equal(input.highlightPlayer.length, 140);
+  assert.equal(input.highlightReply.length, 220);
+  assert.equal(input.nicknameFallback, 'Hallway Survivor');
+
+  const scripted = await getRoast(input, { key: '' });
+  assert.equal(scripted.mode, 'scripted');
+  assert.equal(validRoast(scripted), true);
+
+  const scriptedLoss = await getRoast({ ...input, won: false, rank: 'F', excuse: 'Writing a Yelp review of the soap.' }, { key: '' });
+  assert.equal(scriptedLoss.mode, 'scripted');
+  assert.equal(validRoast(scriptedLoss), true);
+
+  const mockRoast = {
+    nickname: 'Router Menace',
+    chatLines: [
+      { sender: 'Dev', text: 'Did you really pull the Wi-Fi plug mid-poop?' },
+      { sender: 'You', text: 'Desperate times, elite tactics.' },
+    ],
+  };
+  let sent;
+  const ai = await getRoast(input, {
+    key: 'test-key',
+    fetcher: async (url, opts) => {
+      sent = JSON.parse(opts.body);
+      return {
+        ok: true,
+        json: async () => ({
+          status: 'completed',
+          steps: [{ type: 'model_output', content: [{ type: 'text', text: JSON.stringify(mockRoast) }] }],
+        }),
+      };
+    },
+  });
+  assert.equal(ai.mode, 'ai');
+  assert.equal(sent.store, false);
+  assert.equal(sent.generation_config.max_output_tokens, 280);
+  assert.equal(sent.generation_config.thinking_level, 'minimal');
+  assert.equal(validRoast(ai), true);
+
+  const failed = await getRoast(input, {
+    key: 'test-key',
+    fetcher: async () => ({ ok: false, status: 503, text: async () => '' }),
+  });
+  assert.equal(failed.mode, 'fallback');
+  assert.equal(validRoast(failed), true);
+
+  const savedKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  try {
+    const getRes = mockRes();
+    await roastHandler({ method: 'GET', headers: {} }, getRes);
+    assert.equal(getRes.statusCode, 405);
+
+    const corsRes = mockRes();
+    await roastHandler({
+      method: 'POST',
+      headers: { host: 'localhost:3000', origin: 'https://evil.example' },
+      body: { won: true, rank: 'A' },
+    }, corsRes);
+    assert.equal(corsRes.statusCode, 403);
+
+    const badRes = mockRes();
+    await roastHandler({ method: 'POST', headers: { host: 'localhost:3000' }, body: { won: true, rank: 'X' } }, badRes);
+    assert.equal(badRes.statusCode, 400);
+
+    const okRes = mockRes();
+    await roastHandler({
+      method: 'POST',
+      headers: { host: 'localhost:3000', origin: 'http://localhost:3000', 'x-forwarded-for': '198.51.100.99' },
+      body: { won: false, rank: 'F', elapsed: 55, roommateName: 'Dev' },
+    }, okRes);
+    assert.equal(okRes.statusCode, 200);
+    assert.equal(okRes.headers['Cache-Control'], 'no-store');
+    assert.equal(okRes.body.mode, 'scripted');
+    assert.equal(validRoast(okRes.body), true);
+  } finally {
+    if (savedKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = savedKey;
+  }
+});
+test('negotiate validateInput accepts, sanitizes, and bounds excuse', () => {
+  const withExcuse = validateInput({
+    message: 'hurry up please',
+    stage: 'scrolling',
+    personality: 'distracted',
+    excuse: '  Fixing\x00\nmy hair ' + 'z'.repeat(130),
+  });
+  assert.equal(withExcuse.excuse.length, 110);
+  assert.ok(withExcuse.excuse.startsWith('Fixingmy hair'));
+  assert.ok(!/[\u0000-\u001F\u007F]/.test(withExcuse.excuse));
+
+  const withoutExcuse = validateInput({
+    message: 'hurry up please',
+    stage: 'showering',
+    personality: 'considerate',
+    excuse: 42,
+  });
+  assert.equal(withoutExcuse.excuse, '');
 });

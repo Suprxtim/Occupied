@@ -73,6 +73,8 @@
     <div id="mission" class="mission" hidden>
       <span>YOUR MISSION</span>
       <span id="mission-text">Get Rohan out before you have an accident.</span>
+      <span id="scenario-badge" class="scenario-badge" hidden>AI EPISODE</span>
+      <p id="scenario-line" class="scenario-line" hidden></p>
     </div>
 
     <div class="game-layout">
@@ -83,6 +85,7 @@
         </div>
 
         <div id="scene" class="scene" data-stage="showering">
+          <div id="trick-effect" class="trick-effect" role="status" hidden></div>
           <div class="wall-line" aria-hidden="true"></div>
           <div class="picture" aria-hidden="true"><span>LIVE.<br>LAUGH.<br><b>LEAVE.</b></span></div>
           <div class="clock-face" id="clock-face" aria-hidden="true">
@@ -209,6 +212,8 @@
       </section>
 
       <section class="controls" aria-label="Game controls">
+        <p id="rivalry-memory" class="rivalry-memory" hidden></p>
+        <button id="opening-action" class="opening-action" type="button" hidden></button>
         <div id="pressure-card" class="pressure-card">
           <div class="card-top">
             <span class="eyebrow">YOUR SITUATION</span>
@@ -354,9 +359,12 @@
     <section id="group-chat-card" class="group-chat-card" aria-label="Group-chat leak card">
       <div class="chat-card-head">
         <span class="chat-group-name">FLAT 4B · EMERGENCY CHAT</span>
-        <span id="result-nickname" class="chat-nickname">The Unfortunate</span>
+        <div class="chat-head-right">
+          <span id="roast-status" class="roast-status" role="status" aria-live="polite" hidden>Writing leak…</span>
+          <span id="result-nickname" class="chat-nickname">The Unfortunate</span>
+        </div>
       </div>
-      <div class="chat-bubbles">
+      <div id="group-chat-body" class="chat-bubbles">
         <div class="chat-bubble chat-bubble-me">
           <span class="chat-sender">YOU</span>
           <p id="chat-player-line"></p>
@@ -373,7 +381,9 @@
     </section>
     <button id="copy-result" class="secondary copy-result" type="button">📋 Copy Result</button>
     <p id="result-tip" class="result-tip"></p>
-    <button id="again" class="primary" type="button">One more emergency <span aria-hidden="true">↻</span></button>
+    <p id="rivalry-result" class="rivalry-memory"></p>
+    <button id="again" class="primary" type="button">Rematch · same situation ↻</button>
+    <button id="next-encounter" class="text-button" type="button">Next encounter →</button>
     <button id="close-result" class="text-button" type="button">Back to the hallway</button>
   </dialog>
 
