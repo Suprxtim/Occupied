@@ -62,11 +62,22 @@ export async function getNegotiation(input, { key = process.env.GEMINI_API_KEY, 
   return { reply: 'One second! I could not hear you over the fan.', reaction: 'refuse', approach: 'other', mode: 'unavailable' };
 }
 export default async function handler(req, res) {
-  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader?.('Cache-Control', 'no-store');
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST required' });
+  const headers = req.headers || {};
+  if (headers.origin) {
+    let sameOrigin = false;
+    try {
+      const originUrl = new URL(headers.origin);
+      sameOrigin = Boolean(headers.host) && originUrl.host === headers.host;
+    } catch {
+      sameOrigin = false;
+    }
+    if (!sameOrigin) return res.status(403).json({ error: 'Cross-origin requests are not allowed.' });
+  }
   const input = validateInput(req.body);
   if (!input) return res.status(400).json({ error: 'Invalid message or game state.' });
-  const ip = req.headers['x-forwarded-for']?.split(',')[0] || req.socket?.remoteAddress || 'local';
+  const ip = headers['x-forwarded-for']?.split(',')[0]?.trim() || req.socket?.remoteAddress || 'local';
   const now = Date.now();
   if (buckets.size > 5000) for (const [k,v] of buckets) if (now - v.start > 60000) buckets.delete(k);
   let bucket = buckets.get(ip);

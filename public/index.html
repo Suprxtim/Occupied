@@ -1,48 +1,276 @@
 <!doctype html>
 <html lang="en">
 <head>
-  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f3eddd">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f3eddf">
   <meta name="description" content="One bathroom. One roommate. Ninety seconds of increasingly desperate diplomacy.">
-<title>Occupied! — A bathroom survival game</title>
+  <title>Occupied! — A bathroom survival game</title>
   <link rel="stylesheet" href="/style.css">
 </head>
-<body>
-  <header class="topbar"><a class="brand" href="/" aria-label="Occupied home"><span class="brand-icon">WC</span> OCCUPIED<span class="brand-dot">!</span></a><span class="edition">A VERY HUMAN EMERGENCY</span><button id="sound" class="text-button" aria-pressed="false">Sound off</button></header>
+<body class="is-lobby">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="Occupied home">
+      <span class="brand-icon">WC</span>
+      <span>OCCUPIED<span class="brand-dot">!</span></span>
+    </a>
+    <span class="edition">A VERY HUMAN EMERGENCY</span>
+    <button id="sound" class="text-button" type="button" aria-pressed="false" aria-label="Enable game audio">Enable sound</button>
+  </header>
+
   <main>
-    <div id="mobile-hud" class="mobile-hud" hidden><strong id="mobile-time">01:30</strong><span id="mobile-stage">SHOWER RUNNING</span><span id="mobile-patience">Patience 70</span></div>
-    <section class="heading"><div><div class="eyebrow">A SHARED-FLAT EMERGENCY</div><h1>One bathroom.<br><span>Very bad timing.</span></h1></div></section>
-    <div id="mission" class="mission" hidden><span>YOUR MISSION</span> Get Rohan out before you have an accident.</div>
+    <div id="mobile-hud" class="mobile-hud" hidden>
+      <strong id="mobile-time">01:30</strong>
+      <span id="mobile-stage">SHOWER RUNNING</span>
+      <span id="mobile-patience">Patience 70</span>
+    </div>
+
+    <section class="heading">
+      <div>
+        <div class="eyebrow"><span class="red-dot" aria-hidden="true"></span>A SHARED-FLAT EMERGENCY</div>
+        <h1>One bathroom.<br><span>Very bad timing.</span></h1>
+      </div>
+    </section>
+
+    <section id="lobby" class="lobby" aria-label="Start a round">
+      <div class="lobby-copy">
+        <span class="eyebrow">27 MINUTES. HE'S STILL IN THERE.</span>
+        <h2>You just got home.<br>You really need to go.</h2>
+        <p>Rohan is in the only bathroom. Get him out before you have an accident.</p>
+        <p class="intro-how">Knock. Read the clues. Pick what to say.</p>
+      </div>
+      <div class="lobby-options">
+        <div class="choice-group" role="group" aria-label="Emergency type">
+          <button class="choice selected" type="button" data-emergency="pee" aria-pressed="true">Need to pee</button>
+          <button class="choice" type="button" data-emergency="poop" aria-pressed="false">Need to poop</button>
+        </div>
+        <div class="personality-select-row">
+          <label class="personality-select" for="personality">
+            <span>Your roommate</span>
+            <select id="personality">
+              <option value="distracted">The serial scroller</option>
+              <option value="considerate">The decent roommate</option>
+              <option value="territorial">The bathroom monarch</option>
+            </select>
+          </label>
+          <button id="shuffle-personality" class="icon-button" type="button" title="Pick a random roommate" aria-label="Pick a random roommate">↻</button>
+        </div>
+        <p id="lobby-note" class="lobby-note">Sticky note on the door: <em>brb scrolling</em></p>
+        <button id="start" class="primary start" type="button">I can't hold it! <span>→</span></button>
+      </div>
+    </section>
+
+    <div id="mission" class="mission" hidden>
+      <span>YOUR MISSION</span>
+      <span id="mission-text">Get Rohan out before you have an accident.</span>
+    </div>
+
     <div class="game-layout">
       <section class="scene-wrap" aria-label="Bathroom hallway">
-        <div class="scene-top"><span>YOU → OUTSIDE · ROHAN → INSIDE</span><span id="scene-status"><i></i> OCCUPIED</span></div>
-        <div id="scene" class="scene">
-          <div class="wall-line"></div><div class="picture"><span>LIVE.<br>LAUGH.<br><b>LEAVE.</b></span></div>
-          <div class="clock-face"><span></span></div>
-          <div class="door-frame"><div id="door" class="door"><div class="door-plate">BATHROOM</div><div class="door-light"></div><div class="door-panel"></div><div class="door-handle"></div><div class="occupied-tag" id="door-tag">IN USE</div></div><div class="inside-glow"></div></div>
-          <div class="plant"><div class="leaf l1"></div><div class="leaf l2"></div><div class="leaf l3"></div><div class="pot"></div></div>
-          <div class="floor"></div><div class="mat">not again.</div>
-          <div class="player" id="player"><div class="sweat"></div><div class="head"><i></i><i></i><span></span></div><div class="torso"></div><div class="arm a1"></div><div class="arm a2"></div><div class="leg left"></div><div class="leg right"></div></div>
-          <div class="sound-cue" id="sound-cue"><span class="wave">▂▅▃▆▂</span> <span id="cue-text">Running water</span></div>
-          <div class="speech" id="speech" role="status" aria-live="polite">“Wait, this video has a part two.”</div>
+        <div class="scene-top">
+          <span>YOU → OUTSIDE · ROHAN → INSIDE</span>
+          <span id="scene-status"><i></i> OCCUPIED</span>
+        </div>
+
+        <div id="scene" class="scene" data-stage="showering">
+          <div class="wall-line" aria-hidden="true"></div>
+          <div class="picture" aria-hidden="true"><span>LIVE.<br>LAUGH.<br><b>LEAVE.</b></span></div>
+          <div class="clock-face" id="clock-face" aria-hidden="true">
+            <span class="clock-hour"></span>
+            <span class="clock-minute"></span>
+            <span class="clock-pin"></span>
+          </div>
+
+          <div class="door-frame">
+            <div class="stage-fx stage-fx-steam" aria-hidden="true">
+              <span class="steam s1"></span>
+              <span class="steam s2"></span>
+              <span class="steam s3"></span>
+              <span class="steam s4"></span>
+            </div>
+            <div class="stage-fx stage-fx-shimmer" aria-hidden="true">
+              <span class="buzz b1"></span>
+              <span class="buzz b2"></span>
+              <span class="buzz b3"></span>
+            </div>
+            <div class="stage-fx stage-fx-phone" aria-hidden="true"></div>
+
+            <div id="door" class="door">
+              <div class="door-plate">BATHROOM</div>
+              <div class="door-light" aria-hidden="true"></div>
+              <div class="door-panel" aria-hidden="true"></div>
+              <div class="door-handle" aria-hidden="true"></div>
+              <div class="occupied-tag" id="door-tag">IN USE</div>
+              <div class="door-note" id="door-note" aria-label="Sticky note on door"></div>
+            </div>
+            <div class="inside-glow" aria-hidden="true"></div>
+          </div>
+
+          <div class="plant" aria-hidden="true">
+            <div class="leaf l1"></div>
+            <div class="leaf l2"></div>
+            <div class="leaf l3"></div>
+            <div class="pot"></div>
+          </div>
+
+          <div class="floor" aria-hidden="true"></div>
+          <div class="mat" aria-hidden="true">not again.</div>
+
+          <div class="player" id="player" aria-hidden="true">
+            <div class="sweat sw1"></div>
+            <div class="sweat sw2"></div>
+            <div class="head"><i></i><i></i><span></span></div>
+            <div class="torso"></div>
+            <div class="arm a1"></div>
+            <div class="arm a2"></div>
+            <div class="leg left"></div>
+            <div class="leg right"></div>
+          </div>
+
+          <div class="sound-cue" id="sound-cue">
+            <span class="wave" aria-hidden="true">▂▅▃▆▂</span>
+            <span id="cue-text">Running water</span>
+          </div>
+
+          <div class="speech" id="speech" role="status" aria-live="polite">“Yeah, I’m here. Wait, what time is it?”</div>
+          <div id="toast-layer" class="toast-layer" aria-live="polite" aria-atomic="false"></div>
           <div id="pause-banner" class="pause-banner" hidden>Listening… the entire round is paused.</div>
         </div>
-        <div class="scene-footer"><span id="stage-label">01 — SHOWER RUNNING</span><span id="stage-hint">First, knock on the door.</span></div>
-        <div class="exit-progress"><span id="exit-label">Rohan isn't hurrying yet.</span><div><i id="exit-fill"></i></div></div>
-        <div class="personality-bar"><div class="avatar">R</div><div><span class="tiny">BEHIND THE DOOR</span><strong id="personality-name">The serial scroller</strong></div><span id="mode-badge" class="badge">READY TO PLAY</span></div>
+
+        <div class="scene-footer">
+          <span id="stage-label">01 — SHOWER RUNNING</span>
+          <span id="stage-hint">They are showering. Announce yourself, explain your urgency.</span>
+        </div>
+
+        <div class="exit-progress">
+          <span id="exit-label">Rohan isn't hurrying yet.</span>
+          <div><i id="exit-fill"></i></div>
+        </div>
+
+        <div class="personality-bar">
+          <div class="avatar" aria-hidden="true">R</div>
+          <div class="personality-meta">
+            <span class="tiny">BEHIND THE DOOR</span>
+            <strong id="personality-name">The serial scroller</strong>
+          </div>
+          <span id="mode-badge" class="badge">CHECKING MODE</span>
+        </div>
       </section>
+
       <section class="controls" aria-label="Game controls">
-        <div class="pressure-card"><div class="card-top"><span class="eyebrow">YOUR SITUATION</span><span id="emergency-label">SMALL EMERGENCY</span></div><div class="countdown"><span id="time">01:30</span><span class="time-caption">UNTIL<br>THE UNTHINKABLE</span></div><div class="meter-label"><span>Urgency</span><strong id="urgency-value">0%</strong></div><div class="meter urgency-meter" role="progressbar" aria-label="Urgency" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="urgency-fill"></div></div><div class="patience-row"><span>Roommate patience</span><div class="mini-meter" role="progressbar" aria-label="Roommate patience" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70"><div id="patience-fill"></div></div><strong id="patience-value">70</strong></div></div>
-        <div class="action-card"><div class="section-label"><span id="action-prompt">First, knock on the door.</span><span id="knock-cooldown"></span></div><div class="knocks"><button data-knock="gentle" disabled>✊ Knock<small>Let him know you're here</small></button><button data-knock="normal" disabled>Knock again</button><button data-knock="loud" disabled>BANG!<small>Faster, but makes him angry</small></button></div></div>
-        <div class="action-card negotiation"><div class="section-label"><label for="message">WHAT DO YOU SAY?</label><span id="messages-left">3 chances</span></div><div id="speech-options" class="speech-options"><button data-say="urgent" disabled>“Please, it's an emergency!”</button><button data-say="compromise" disabled>“I'll clean the bathroom. Deal?”</button><button data-say="activity" disabled>“Can you finish that outside?”</button></div><details id="custom-speech"><summary>Say something else…</summary><form id="negotiation-form"><textarea id="message" maxlength="140" rows="2" placeholder="What would you say to Rohan?" disabled></textarea><div class="compose-footer"><span id="char-count">0 / 140</span><button class="primary" id="send" disabled>Say it <span>↗</span></button></div></form></details><div class="feedback" id="feedback" role="status">Knock first. Then choose what to say.</div></div>
-        <div class="bottom-note"><span>✳</span><p>No magic phrase. Listen for clues, choose your moment, and protect what's left of your dignity.</p></div>
-        <button id="restart" class="text-button restart" hidden>↻ Abandon this attempt</button>
+        <div class="pressure-card">
+          <div class="card-top">
+            <span class="eyebrow">YOUR SITUATION</span>
+            <span id="emergency-label" class="emergency-label">SMALL EMERGENCY</span>
+          </div>
+          <div class="countdown">
+            <span id="time">01:30</span>
+            <span class="time-caption">UNTIL<br>THE UNTHINKABLE</span>
+          </div>
+          <div class="meter-label">
+            <span id="urgency-label">Urgency</span>
+            <strong id="urgency-value">0%</strong>
+          </div>
+          <div class="meter urgency-meter" role="progressbar" aria-label="Urgency" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="urgency-fill"></div>
+          </div>
+          <div class="patience-row">
+            <span id="patience-label">Rohan: calm</span>
+            <div class="mini-meter" role="progressbar" aria-label="Roommate patience" aria-valuemin="0" aria-valuemax="100" aria-valuenow="70">
+              <div id="patience-fill"></div>
+            </div>
+            <strong id="patience-value">70</strong>
+          </div>
+        </div>
+
+        <div class="action-card">
+          <div class="section-label">
+            <span id="action-prompt">First: knock so he knows you’re here.</span>
+            <span id="knock-cooldown"></span>
+          </div>
+          <div class="knocks">
+            <button type="button" data-knock="gentle" disabled>
+              <span class="knock-title">✊ Gentle <kbd>K</kbd></span>
+              <small>-1 patience</small>
+            </button>
+            <button type="button" data-knock="normal" disabled>
+              <span class="knock-title">Knock <kbd>N</kbd></span>
+              <small>-4 patience</small>
+            </button>
+            <button type="button" data-knock="loud" disabled>
+              <span class="knock-title">BANG! <kbd>B</kbd></span>
+              <small>-18 / +3s</small>
+            </button>
+          </div>
+        </div>
+
+        <div class="action-card negotiation">
+          <div class="section-label">
+            <label for="message">WHAT DO YOU SAY?</label>
+            <span id="messages-left">3 left</span>
+          </div>
+          <div id="speech-options" class="speech-options">
+            <button type="button" data-say="urgent" disabled>
+              <kbd>1</kbd>
+              <span>“Please, it's an emergency!”</span>
+            </button>
+            <button type="button" data-say="compromise" disabled>
+              <kbd>2</kbd>
+              <span>“I'll clean the bathroom. Deal?”</span>
+            </button>
+            <button type="button" data-say="activity" disabled>
+              <kbd>3</kbd>
+              <span>“Can you finish that outside?”</span>
+            </button>
+          </div>
+          <details id="custom-speech">
+            <summary>Say something else…</summary>
+            <form id="negotiation-form">
+              <textarea id="message" maxlength="140" rows="2" placeholder="What would you say to Rohan? (Enter to send)" disabled></textarea>
+              <div class="compose-footer">
+                <span id="char-count">0 / 140</span>
+                <button class="primary" id="send" type="submit" disabled><span>Say it</span><span class="arrow" aria-hidden="true">↗</span></button>
+              </div>
+            </form>
+          </details>
+          <div class="feedback" id="feedback" role="status" aria-live="polite">Knock first. Then choose what to say.</div>
+        </div>
+
+        <div id="transcript" class="transcript" hidden aria-label="Recent conversation">
+          <div class="section-label"><span>HALLWAY EXCHANGE</span><span id="transcript-count"></span></div>
+          <ol id="transcript-list" class="transcript-list"></ol>
+        </div>
+
+        <div class="bottom-note">
+          <span aria-hidden="true">✳</span>
+          <p>No magic phrase. Listen for clues, choose your moment, and protect what's left of your dignity.</p>
+        </div>
+
+        <button id="restart" class="text-button restart" type="button" hidden>↻ Abandon this attempt</button>
       </section>
     </div>
-    <section id="lobby" class="lobby"><div><span class="eyebrow">27 MINUTES. HE'S STILL IN THERE.</span><h2>You just got home.<br>You really need to go.</h2><p>Rohan is in the only bathroom.<br>Get him out before you have an accident.</p><p class="intro-how">Knock. Pick what to say. Watch his reaction.</p></div><div class="lobby-options"><div class="choice-group" role="group" aria-label="Emergency type"><button class="choice selected" data-emergency="pee" aria-pressed="true">Need to pee</button><button class="choice" data-emergency="poop" aria-pressed="false">Need to poop</button></div><label class="personality-select">Your roommate <select id="personality"><option value="distracted">The serial scroller</option><option value="considerate">The decent roommate</option><option value="territorial">The bathroom monarch</option></select></label><button id="start" class="primary start">I can't hold it! <span>→</span></button></div></section>
-    <footer class="page-footer"><span>A GAME ABOUT SHARING SPACE. AND LOSING FACE.</span><span id="record">LOCAL BEST: —</span></footer>
+
+    <footer class="page-footer">
+      <span>A GAME ABOUT SHARING SPACE. AND LOSING FACE.</span>
+      <span id="record">LOCAL BEST: —</span>
+    </footer>
   </main>
-  <dialog id="result"><div class="result-stamp" id="result-stamp">OH, NO.</div><span class="eyebrow" id="result-eyebrow">A VERY PERSONAL DISASTER</span><h2 id="result-title">You pissed yourself.</h2><p id="result-line">The door finally opens. “Bathroom's free.”</p><div class="result-stats"><div><span>HELD ON FOR</span><strong id="result-time"></strong></div><div><span>GOODWILL LEFT</span><strong id="result-patience"></strong></div><div><span>SCORE</span><strong id="result-score"></strong></div></div><p id="result-tip" class="result-tip"></p><button id="again" class="primary">One more emergency <span>↻</span></button><button id="close-result" class="text-button">Back to the hallway</button></dialog>
+
+  <dialog id="result" aria-labelledby="result-title">
+    <div class="result-stamp" id="result-stamp">OH, NO.</div>
+    <span class="eyebrow" id="result-eyebrow">A VERY PERSONAL DISASTER</span>
+    <h2 id="result-title">You pissed yourself.</h2>
+    <p id="result-line">The door finally opens. “Bathroom's free.”</p>
+    <div class="result-stats">
+      <div><span>HELD ON FOR</span><strong id="result-time"></strong></div>
+      <div><span>GOODWILL LEFT</span><strong id="result-patience"></strong></div>
+      <div><span>SCORE</span><strong id="result-score"></strong></div>
+    </div>
+    <p id="result-tip" class="result-tip"></p>
+    <button id="again" class="primary" type="button">One more emergency <span aria-hidden="true">↻</span></button>
+    <button id="close-result" class="text-button" type="button">Back to the hallway</button>
+  </dialog>
+
   <script type="module" src="/app.js"></script>
 </body>
 </html>
