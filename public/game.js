@@ -3,41 +3,383 @@ export const PERSONALITIES = {
   distracted: { name: 'The serial scroller', line: 'Yeah, I’m here. Wait, what time is it?', tip: 'A distraction needs a reality check.', doorNote: 'brb scrolling', accent: '#5a6e82' },
   territorial: { name: 'The bathroom monarch', line: 'I live here too, you know.', tip: 'Try a compromise. Orders will not land well.', doorNote: 'MY domain.', accent: '#8c523e' },
 };
-export function createGame(emergency = 'pee', personality = 'distracted') {
-  return { emergency, personality, elapsed: 0, remaining: 105, patience: 70, messages: 3, requests: 0,
-    saved: 0, loudUses: 0, lastKnock: -100, angry: false, heard: false, approaches: [], history: [], status: 'playing' };
+export const APPROACHES = ['urgent','activity','compromise','humor','bluff','insult','other'];
+export const VIBES = ['laughing','guilt_tripped','deal','sus','unimpressed','panicked','annoyed','neutral'];
+export const MEME_PROMPTS = [
+  'My bladder is drafting its resignation letter right now.',
+  "It's not a want, it's a need. Bathroom speedrun any% please.",
+  "Pretty sure there's a free pizza delivery at the door.",
+  'The Wi-Fi router just died. I repeat, Wi-Fi is DOWN.',
+  "I'll share my midnight Maggi and never mention your search history.",
+  'I am fighting actual demons in this hallway, brother.',
+  "Your mom just texted saying 'why isn't Rohan answering?'",
+  'Treat this like a hostage negotiation and release the toilet.',
+  "I'll do dishes for 3 days if you unlock in the next 5 seconds.",
+];
+const UNAVAILABLE_LINES = {
+  showering: {
+    considerate: [
+      'Sorry, the shower is roaring—say that again louder?',
+      'Soap in my eyes and fan on full blast! One sec!',
+    ],
+    distracted: [
+      'Wait what? The showerhead is basically screaming at me.',
+      'Hold on, acoustic interference from shampoo mountain.',
+    ],
+    territorial: [
+      'The royal rainstorm drowned out your petition. Try again.',
+      'Cannot hear peasant murmurs over peak water pressure.',
+    ],
+  },
+  getting_ready: {
+    considerate: [
+      'Oops, the hairdryer ate your sentence—what was that?',
+      'Brushing my teeth, didn’t catch that! Say it once more?',
+    ],
+    distracted: [
+      'Missed that, my sink concert was peaking. Repeat?',
+      'Audio buffered harder than my brain right there.',
+    ],
+    territorial: [
+      'Speak up through the oak! The exhaust fan takes no orders.',
+      'My grooming ritual refuses to be interrupted by static.',
+    ],
+  },
+  scrolling: {
+    considerate: [
+      'Oh gosh, the fan drowned you out—say that again?',
+      'Sorry, muffled audio! I’m right here, try one more time.',
+    ],
+    distracted: [
+      'My phone volume is loud and my brain is buffering. Huh?',
+      'Wait, a reel auto-played over you. Run that back?',
+    ],
+    territorial: [
+      'Your decree arrived garbled. Submit it again properly.',
+      'The bathroom acoustics vetoed that message.',
+    ],
+  },
+};
+let unavailableSeq = 0;
+export function unavailableReply(stage = 'showering', personality = 'distracted') {
+  const stagePool = UNAVAILABLE_LINES[stage] || UNAVAILABLE_LINES.showering;
+  const lines = stagePool[personality] || stagePool.distracted;
+  return lines[unavailableSeq++ % lines.length];
 }
-export function stageOf(g) { return g.remaining > 70 ? 'showering' : g.remaining > 38 ? 'getting_ready' : 'scrolling'; }
-export function urgencyDisplay(g) {
-  const base = Math.min(100, Math.floor(g.elapsed / 90 * 100));
-  if (g.emergency !== 'poop' || g.status !== 'playing' || g.elapsed <= 5 || g.elapsed >= 88) {
-    return { percent: base, cramping: false };
+export function quickVerdict(approach, stage = 'showering', personality = 'distracted') {
+  if (approach === 'activity') {
+    if (stage === 'showering') {
+      const replies = {
+        considerate: 'I wish I could move this outside, but the shower is still running!',
+        distracted: 'Bro, I am literally covered in soap. Where am I supposed to go?',
+        territorial: 'You expect me to abandon the shower mid-rinse? Bold and wrong.',
+      };
+      return { approach, reaction: 'refuse', reply: replies[personality] || replies.distracted, wit: 0, vibe: 'sus', mode: 'local' };
+    }
+    const replies = {
+      getting_ready: {
+        considerate: 'Fair point! I can finish my hair at the bedroom mirror.',
+        distracted: 'Oh right, I have a whole bedroom mirror for this. Moving!',
+        territorial: 'Fine, I will relocate my grooming council out of sympathy.',
+      },
+      scrolling: {
+        considerate: 'Busted—I definitely got distracted on my phone. Coming out!',
+        distracted: 'Caught in 4K doomscrolling. Fine, taking this reel to the couch.',
+        territorial: 'The throne room wifi is superior, yet I yield this one round.',
+      },
+    };
+    const stageReplies = replies[stage] || replies.scrolling;
+    const vibe = personality === 'distracted' ? 'laughing' : personality === 'territorial' ? 'sus' : 'guilt_tripped';
+    return { approach, reaction: 'cooperate', reply: stageReplies[personality] || stageReplies.distracted, wit: 0, vibe, mode: 'local' };
   }
-  const wave = Math.sin(g.elapsed * 0.55);
-  const boost = Math.max(0, wave) * 8;
-  return { percent: Math.min(99, Math.round(base + boost)), cramping: wave > 0.65 };
+  if (approach === 'compromise') {
+    const replies = {
+      considerate: 'That sounds really fair! Give me a second and it is all yours.',
+      distracted: 'Solid trade deal, zero ads. Respect—speeding this up now.',
+      territorial: 'A worthy tribute for the Kingdom of Porcelain. I shall expedite.',
+    };
+    return { approach, reaction: 'cooperate', reply: replies[personality] || replies.distracted, wit: 0, vibe: 'deal', mode: 'local' };
+  }
+  if (approach === 'urgent') {
+    const replies = {
+      considerate: 'Oh no, hold on! I am hurrying as fast as I possibly can!',
+      distracted: 'Okay okay, code brown/yellow respected. Wrapping up!',
+      territorial: 'Urgency noted, commoner. I grant you a slight royal speedup.',
+    };
+    const vibe = personality === 'considerate' ? 'panicked' : 'guilt_tripped';
+    return { approach, reaction: 'cooperate', reply: replies[personality] || replies.distracted, wit: 0, vibe, mode: 'local' };
+  }
+  return { approach: 'other', reaction: 'refuse', reply: 'Tell me what you actually need out there!', wit: 0, vibe: 'unimpressed', mode: 'local' };
+}
+export const ROUND_LIMIT = 35;
+export const MAX_ROUND = 45;
+export const OCCUPANT_BASE = 48;
+export const KNOCK_COOLDOWN = 2;
+export const PROP_BUDGET = 2;
+export const TRAIT_POOL = ['urgent', 'compromise', 'activity', 'humor', 'bluff'];
+export const HALLWAY_PROPS = {
+  valve: { id: 'valve', label: 'Cold Valve', icon: '🥶', key: 'Q', bestStage: 'showering', desc: 'Cut hot water' },
+  bell: { id: 'bell', label: 'Doorbell', icon: '🔔', key: 'W', bestStage: 'getting_ready', desc: 'Fake delivery' },
+  router: { id: 'router', label: 'Kill Wi-Fi', icon: '📶', key: 'E', bestStage: 'scrolling', desc: 'Pull the plug' },
+};
+export const CRISIS_EVENTS = {
+  tp: { id: 'tp', icon: '🧻', prompt: '“Uh… we are OUT of toilet paper. Slide me a roll!”', actionLabel: 'Toss TP Roll!', duration: 8, solvedSaved: 10, solvedPatience: 12, missedPenalty: 8, solvedLine: 'LIFESAVER! Coming right out!', missedLine: 'Guess I am improvising in here…' },
+  towel: { id: 'towel', icon: '🧺', prompt: '“Forgot my towel on the hook outside. Pass it!”', actionLabel: 'Pass Towel!', duration: 8, solvedSaved: 8, solvedPatience: 10, missedPenalty: 7, solvedLine: 'You are a saint. Unlocking shortly!', missedLine: 'Great, now I am air-drying.' },
+  speaker: { id: 'speaker', icon: '📣', prompt: '“My Bluetooth speaker is outside—do NOT play an alarm!”', actionLabel: 'Blast Alarm!', duration: 7, solvedSaved: 11, solvedPatience: -6, missedPenalty: 6, solvedLine: 'WHOA TURN IT OFF! I am coming out!', missedLine: 'Phew, thought you were going to blast it.' },
+};
+const pickRandom = list => list[Math.floor(Math.random() * list.length)];
+export function createGame(emergency = 'pee', personality = 'distracted', options = {}) {
+  const weakness = TRAIT_POOL.includes(options.weakness)
+    ? options.weakness
+    : pickRandom(TRAIT_POOL.filter(t => t !== options.peeve));
+  const peeve = (TRAIT_POOL.includes(options.peeve) && options.peeve !== weakness)
+    ? options.peeve
+    : pickRandom(TRAIT_POOL.filter(t => t !== weakness));
+  const crisisKeys = Object.keys(CRISIS_EVENTS);
+  const crisisType = Object.hasOwn(CRISIS_EVENTS, options.crisisType)
+    ? options.crisisType
+    : pickRandom(crisisKeys);
+  return {
+    emergency, personality, elapsed: 0, remaining: OCCUPANT_BASE, urgency: 0, patience: 70, messages: 3, requests: 0,
+    saved: 0, loudUses: 0, lastKnock: -100, angry: false, heard: false, approaches: [], history: [], highlight: null, status: 'playing',
+    holding: false,
+    surge: null,
+    nextSurgeAt: Number.isFinite(options.surgeAt) ? options.surgeAt : (emergency === 'poop' ? 5 : 6),
+    surgesCleared: 0,
+    surgesMissed: 0,
+    propsUsed: {},
+    propHits: 0,
+    weakness,
+    peeve,
+    traitRevealed: { weakness: false, peeve: false },
+    crisisType,
+    crisisAt: Number.isFinite(options.crisisAt) ? options.crisisAt : 8,
+    event: null,
+    eventOutcome: 'pending',
+    eventsQueue: [],
+  };
+}
+export function stageOf(g) { return g.remaining > 30 ? 'showering' : g.remaining > 14 ? 'getting_ready' : 'scrolling'; }
+export function urgencyDisplay(g) {
+  return {
+    percent: Math.min(100, Math.round(g.urgency)),
+    cramping: Boolean(g.surge?.active),
+    surgeProgress: g.surge?.progress || 0,
+    surgeRemaining: g.surge?.remaining || 0,
+    surgeLabel: g.surge?.label || '',
+  };
 }
 export function finish(g) {
-  if (g.elapsed >= 90) g.status = 'lost';
-  else if (g.remaining <= 0) g.status = 'won';
+  if (g.urgency >= 100 - 1e-9 || g.elapsed >= MAX_ROUND - 1e-9) { g.urgency = 100; g.status = 'lost'; }
+  else if (g.remaining <= 1e-9) { g.remaining = 0; g.status = 'won'; }
   return g;
 }
+export function setHolding(g, isHolding) {
+  if (g.status !== 'playing') return false;
+  g.holding = Boolean(isHolding);
+  return g.holding;
+}
+export function drainEvents(g) {
+  const drained = Array.isArray(g.eventsQueue) ? g.eventsQueue.slice() : [];
+  g.eventsQueue = [];
+  return drained;
+}
 export function tick(g, seconds) {
-  if (g.status !== 'playing') return g;
-  const step = Math.max(0, Math.min(seconds, 90 - g.elapsed, g.remaining));
-  g.elapsed += step; g.remaining -= step;
-  return finish(g);
+  if (g.status !== 'playing' || !Number.isFinite(seconds) || seconds <= 0) return g;
+  if (!Array.isArray(g.eventsQueue)) g.eventsQueue = [];
+  const baseRate = 100 / ROUND_LIMIT;
+  let left = seconds;
+  while (left > 1e-9 && g.status === 'playing') {
+    const dt = Math.min(0.1, left);
+    left = Math.max(0, left - dt);
+    if (!g.surge && g.elapsed + 1e-9 >= g.nextSurgeAt) {
+      const duration = g.emergency === 'poop' ? 4.2 : 4.5;
+      const labels = g.emergency === 'poop'
+        ? ['Cramp wave! Hold it!', 'Code brown tremor!', 'Emergency clench!']
+        : ['Urgency spike! Hold it!', 'Bladder alert! Breathe!', 'Hold the line!'];
+      g.surge = {
+        active: true,
+        remaining: duration,
+        duration,
+        progress: 0,
+        label: labels[g.surgesCleared % labels.length],
+      };
+      g.eventsQueue.push({ type: 'surge_start', label: g.surge.label });
+    }
+    let rate = baseRate;
+    if (g.surge?.active) {
+      if (g.holding) {
+        rate = baseRate * 0.45;
+        g.surge.progress = Math.min(100, g.surge.progress + dt * 44);
+      } else {
+        rate = baseRate * (g.emergency === 'poop' ? 2.8 : 2.3);
+      }
+      g.surge.remaining -= dt;
+      if (g.surge.progress >= 100) {
+        g.surge = null;
+        g.surgesCleared++;
+        g.urgency = Math.max(0, g.urgency - 6);
+        g.nextSurgeAt = g.elapsed + 7;
+        g.eventsQueue.push({ type: 'surge_clear', relief: 6 });
+      } else if (g.surge.remaining <= 0) {
+        g.surge = null;
+        g.surgesMissed++;
+        g.urgency = Math.min(100, g.urgency + 5);
+        g.nextSurgeAt = g.elapsed + 7;
+        g.eventsQueue.push({ type: 'surge_miss', spike: 5 });
+      }
+    }
+    g.elapsed += dt;
+    g.remaining = Math.max(0, g.remaining - dt);
+    g.urgency = Math.min(100, g.urgency + rate * dt);
+    if (g.eventOutcome === 'pending' && !g.event && g.elapsed + 1e-9 >= g.crisisAt && g.remaining > 10 && g.urgency < 88) {
+      const tpl = CRISIS_EVENTS[g.crisisType] || CRISIS_EVENTS.tp;
+      g.event = { ...tpl, remaining: tpl.duration };
+      g.eventsQueue.push({ type: 'crisis_start', event: { ...g.event } });
+    }
+    if (g.event) {
+      g.event.remaining -= dt;
+      if (g.event.remaining <= 0) {
+        const tpl = g.event;
+        g.event = null;
+        g.eventOutcome = 'missed';
+        g.remaining += tpl.missedPenalty;
+        g.patience = Math.max(0, g.patience - (tpl.id === 'speaker' ? 0 : 8));
+        anger(g);
+        g.eventsQueue.push({ type: 'crisis_miss', penalty: tpl.missedPenalty, line: tpl.missedLine, id: tpl.id });
+      }
+    }
+    finish(g);
+  }
+  return g;
+}
+export function waitBeat(g) {
+  if (g.status !== 'playing' || g.surge?.active || g.event) return 0;
+  const start = g.elapsed;
+  const stage = stageOf(g);
+  // Stop at the next decision, rather than skipping through a reaction window.
+  while (g.elapsed - start < 3 - 1e-9 && g.status === 'playing') {
+    tick(g, Math.min(.1, 3 - (g.elapsed - start)));
+    if (g.surge?.active || g.event || stageOf(g) !== stage) break;
+  }
+  return g.elapsed - start;
+}
+export function useProp(g, propId) {
+  if (g.status !== 'playing' || !Object.hasOwn(HALLWAY_PROPS, propId) || g.propsUsed?.[propId] || Object.keys(g.propsUsed || {}).length >= PROP_BUDGET) {
+    return {
+      ok: false,
+      hit: false,
+      propId,
+      saved: 0,
+      patienceDelta: 0,
+      angryTriggered: false,
+      vibe: 'neutral',
+      line: '',
+      note: g.propsUsed?.[propId] ? 'Already used.' : Object.keys(g.propsUsed || {}).length >= PROP_BUDGET ? 'Both tricks used. Negotiate or hold on.' : 'Cannot use that prop right now.',
+    };
+  }
+  if (!g.propsUsed) g.propsUsed = {};
+  g.propsUsed[propId] = true;
+  const stage = stageOf(g);
+  let saved = 0;
+  let patienceRaw = -6;
+  let vibe = 'unimpressed';
+  let line = '';
+  let note = '';
+  if (propId === 'valve') {
+    if (stage === 'showering') {
+      saved = 12; patienceRaw = -12; vibe = 'panicked';
+      line = 'AAH! Freezing cold water! Okay okay I am rinsing fast!';
+      note = 'CLUTCH! Cold water cut 12s (-12 patience).';
+    } else {
+      saved = 0; patienceRaw = -6; vibe = 'sus';
+      line = 'Why are you messing with the water pipes? I am not even showering!';
+      note = 'Wrong timing — shower is already off (-6 patience).';
+    }
+  } else if (propId === 'bell') {
+    if (stage === 'getting_ready') {
+      if (g.personality === 'territorial') {
+        saved = 4; patienceRaw = -8; vibe = 'panicked';
+        line = 'Nice try, I did not order anything—but fine, checking.';
+        note = 'Fake doorbell saved 4s (-8 patience).';
+      } else {
+        saved = 9; patienceRaw = -6; vibe = 'panicked';
+        line = 'Is that my order?! Hold on, wrapping up!';
+        note = 'GOT HIM! Fake doorbell saved 9s (-6 patience).';
+      }
+    } else if (stage === 'scrolling') {
+      saved = 6; patienceRaw = -5; vibe = 'sus';
+      line = 'Wait who is at the door? Okay give me a sec.';
+      note = 'Bell rattled him: 6s saved (-5 patience).';
+    } else {
+      saved = 0; patienceRaw = -6; vibe = 'unimpressed';
+      line = 'I am literally soaked, tell them to leave it at the door!';
+      note = 'Too early — he cannot answer while showering (-6 patience).';
+    }
+  } else if (propId === 'router') {
+    if (stage === 'scrolling') {
+      saved = 14; patienceRaw = -8; vibe = 'panicked';
+      line = 'WHO KILLED THE WI-FI?! My video froze! I am coming out!';
+      note = 'CRITICAL HIT! Wi-Fi dead — 14s saved (-8 patience)!';
+    } else if (stage === 'getting_ready') {
+      saved = 4; patienceRaw = -5; vibe = 'annoyed';
+      line = 'Did the Wi-Fi just blink? Stop touching the router!';
+      note = 'Partial hit: 4s saved (-5 patience).';
+    } else {
+      saved = 0; patienceRaw = -6; vibe = 'unimpressed';
+      line = 'Bro the Wi-Fi does not turn off the shower.';
+      note = 'Wrong timing — wait until he starts scrolling (-6 patience).';
+    }
+  }
+  if (saved > 0) {
+    g.propHits++;
+    g.remaining = Math.max(0, g.remaining - saved);
+  }
+  const prevPatience = g.patience;
+  const wasAngry = g.angry;
+  g.patience = Math.max(0, Math.min(100, g.patience + patienceRaw));
+  const patienceDelta = g.patience - prevPatience;
+  anger(g);
+  const angryTriggered = !wasAngry && g.angry;
+  finish(g);
+  return { ok: true, hit: saved > 0, propId, saved, patienceDelta, angryTriggered, vibe, line, note };
+}
+export function resolveEvent(g) {
+  if (g.status !== 'playing' || !g.event) {
+    return { ok: false, saved: 0, patienceDelta: 0, angryTriggered: false, line: '', vibe: 'neutral', note: 'No active event.' };
+  }
+  const ev = g.event;
+  g.event = null;
+  g.eventOutcome = 'solved';
+  g.remaining = Math.max(0, g.remaining - ev.solvedSaved);
+  const prevPatience = g.patience;
+  const wasAngry = g.angry;
+  g.patience = Math.max(0, Math.min(100, g.patience + ev.solvedPatience));
+  const patienceDelta = g.patience - prevPatience;
+  anger(g);
+  const angryTriggered = !wasAngry && g.angry;
+  finish(g);
+  return {
+    ok: true,
+    id: ev.id,
+    saved: ev.solvedSaved,
+    patienceDelta,
+    angryTriggered,
+    line: ev.solvedLine,
+    vibe: ev.id === 'speaker' ? 'panicked' : 'deal',
+    note: `${ev.actionLabel} ${ev.solvedSaved}s saved (${ev.solvedPatience >= 0 ? '+' : ''}${ev.solvedPatience} patience).`,
+  };
 }
 export function knock(g, strength) {
   if (g.status !== 'playing' || !['gentle','normal','loud'].includes(strength)) return { ok: false, saved: 0, cost: 0, repeated: false, angryTriggered: false, loudLimitReached: false };
-  if (g.elapsed - g.lastKnock < 5) return { ok: false, line: 'Give them a moment. Knocks need 5 seconds between them.', saved: 0, cost: 0, repeated: false, angryTriggered: false, loudLimitReached: false };
+  if (g.elapsed - g.lastKnock < KNOCK_COOLDOWN - 1e-9) return { ok: false, line: `Give them a moment. Knocks need ${KNOCK_COOLDOWN} seconds between them.`, saved: 0, cost: 0, repeated: false, angryTriggered: false, loudLimitReached: false };
   const prevLastKnock = g.lastKnock;
-  const repeated = g.elapsed - prevLastKnock < 10;
+  const repeated = g.elapsed - prevLastKnock < 10 - 1e-9;
   g.lastKnock = g.elapsed; g.heard = true;
-  let rawCost = strength === 'gentle' ? 1 : strength === 'normal' ? 4 : 18;
+  let rawCost = strength === 'gentle' ? 1 : strength === 'normal' ? 4 : 16;
   if (repeated) rawCost += 6;
   let saved = 0;
-  if (strength === 'loud' && g.loudUses < 3) { g.remaining -= 3; g.loudUses++; saved = 3; }
+  if (strength === 'loud' && g.loudUses < 3) { g.remaining = Math.max(0, g.remaining - 3); g.loudUses++; saved = 3; }
   const loudLimitReached = strength === 'loud' && saved === 0;
   const prevPatience = g.patience;
   g.patience = Math.max(0, g.patience - rawCost);
@@ -53,31 +395,73 @@ export function knock(g, strength) {
     : 'Someone is in here! Give me a minute.';
   return { ok: true, line, saved, cost, repeated, angryTriggered, loudLimitReached };
 }
-function anger(g) { if (g.patience === 0 && !g.angry) { g.remaining += 10; g.angry = true; } }
-export const APPROACHES = ['urgent','activity','compromise','insult','other'];
+function anger(g) { if (g.patience === 0 && !g.angry) { g.remaining += 8; g.angry = true; } }
 export function validVerdict(v) {
-  return !!v && ['cooperate','negotiate','refuse','annoyed'].includes(v.reaction) && APPROACHES.includes(v.approach) && typeof v.reply === 'string' && v.reply.trim().length > 0 && v.reply.length <= 220;
+  if (!v || !['cooperate','negotiate','refuse','annoyed'].includes(v.reaction) || !APPROACHES.includes(v.approach) || typeof v.reply !== 'string' || v.reply.trim().length === 0 || v.reply.length > 220) return false;
+  if (v.wit !== undefined && (!Number.isInteger(v.wit) || v.wit < 0 || v.wit > 2)) return false;
+  if (v.vibe !== undefined && !VIBES.includes(v.vibe)) return false;
+  return true;
 }
 export function negotiate(g, v) {
-  if (g.status !== 'playing' || !validVerdict(v)) return { saved: 0, patienceDelta: 0, angryTriggered: false, repeated: false, bonus: false, note: 'No change.' };
+  if (g.status !== 'playing' || !validVerdict(v)) return { saved: 0, patienceDelta: 0, angryTriggered: false, repeated: false, bonus: false, weaknessHit: false, peeveHit: false, wit: 0, vibe: 'neutral', note: 'No change.' };
   const repeated = g.approaches.includes(v.approach);
   const prevPatience = g.patience;
   const wasAngry = g.angry;
   const stage = stageOf(g);
+  const wit = Number.isInteger(v.wit) ? v.wit : 0;
+  let vibe = VIBES.includes(v.vibe)
+    ? v.vibe
+    : (v.approach === 'insult' || v.reaction === 'annoyed' ? 'annoyed'
+      : v.approach === 'compromise' && v.reaction === 'cooperate' ? 'deal'
+      : v.reaction === 'cooperate' ? 'guilt_tripped'
+      : 'unimpressed');
   let benefit = 0;
   let bonus = false;
+  let weaknessHit = false;
+  let peeveHit = false;
+  let flatJoke = false;
+  let bluffCaught = false;
   if (v.approach === 'insult') g.patience = Math.max(0, g.patience - 20);
-  else if (v.reaction === 'annoyed') g.patience = Math.max(0, g.patience - 8);
-  else if (!repeated && v.reaction === 'cooperate' && v.approach !== 'other' && g.patience > 0) {
-    benefit = v.approach === 'activity' ? (stage === 'scrolling' ? 18 : stage === 'getting_ready' ? 10 : 0) : v.approach === 'compromise' ? 10 : 8;
+  else if (!repeated && g.patience > 0 && v.approach === g.peeve && v.approach !== 'insult' && v.approach !== 'other') {
+    if (!g.traitRevealed) g.traitRevealed = { weakness: false, peeve: false };
+    g.traitRevealed.peeve = true;
+    g.patience = Math.max(0, g.patience - 10);
+    benefit = 0;
+    peeveHit = true;
+    vibe = 'annoyed';
+  } else if (v.reaction === 'annoyed') g.patience = Math.max(0, g.patience - 8);
+  else if (!repeated && v.approach === 'humor' && wit === 0 && g.patience > 0) {
+    g.patience = Math.max(0, g.patience - 3);
+    flatJoke = true;
+  } else if (!repeated && v.approach === 'bluff' && v.reaction === 'cooperate' && g.personality === 'territorial' && g.patience > 0) {
+    g.patience = Math.max(0, g.patience - 4);
+    bluffCaught = true;
+  } else if (!repeated && v.reaction === 'cooperate' && v.approach !== 'other' && g.patience > 0) {
+    let patienceGain = 3;
+    if (v.approach === 'activity') benefit = stage === 'scrolling' ? 18 : stage === 'getting_ready' ? 10 : 0;
+    else if (v.approach === 'compromise') benefit = 10;
+    else if (v.approach === 'humor') { benefit = wit >= 2 ? 10 : 6; patienceGain = wit >= 2 ? 6 : 4; }
+    else if (v.approach === 'bluff') {
+      if (g.personality === 'distracted') { benefit = 12; bonus = true; }
+      else benefit = 6;
+    } else benefit = 8;
     if (benefit > 0) {
       if (g.personality === 'territorial' && v.approach === 'compromise') { benefit += 4; bonus = true; }
       if (g.personality === 'considerate' && v.approach === 'urgent') { benefit += 4; bonus = true; }
       benefit = Math.min(benefit, 24 - g.saved);
+      if (benefit > 0 && v.approach === g.weakness) {
+        if (!g.traitRevealed) g.traitRevealed = { weakness: false, peeve: false };
+        g.traitRevealed.weakness = true;
+        const extra = Math.min(6, 24 - g.saved - benefit);
+        benefit += extra;
+        bonus = true;
+        weaknessHit = true;
+        patienceGain += 5;
+      }
       if (benefit > 0) {
         g.approaches.push(v.approach);
-        g.saved += benefit; g.remaining -= benefit;
-        g.patience = Math.min(100, g.patience + 3);
+        g.saved += benefit; g.remaining = Math.max(0, g.remaining - benefit);
+        g.patience = Math.min(100, g.patience + patienceGain);
       } else {
         bonus = false;
       }
@@ -87,8 +471,17 @@ export function negotiate(g, v) {
   const angryTriggered = !wasAngry && g.angry;
   finish(g);
   const patienceDelta = g.patience - prevPatience;
-  const note = benefit > 0
-    ? (bonus ? `They really responded to that. ${benefit} seconds saved (personality bonus).` : `They are hurrying. ${benefit} seconds saved.`)
+  const note = peeveHit ? 'PET PEEVE! He HATES that approach (-10 patience).'
+    : benefit > 0
+      ? (weaknessHit ? `WEAKNESS HIT! That landed huge. ${benefit} seconds saved (+${patienceDelta} patience).`
+        : v.approach === 'humor'
+          ? (wit >= 2 ? `You cracked him up! ${benefit} seconds saved (+${patienceDelta} patience).` : `Got a chuckle out of him. ${benefit} seconds saved (+${patienceDelta} patience).`)
+        : v.approach === 'bluff' && bonus
+          ? `He fell for that bluff! ${benefit} seconds saved (personality bonus).`
+        : bonus ? `They really responded to that. ${benefit} seconds saved (personality bonus).`
+        : `They are hurrying. ${benefit} seconds saved.`)
+    : flatJoke ? 'Joke fell flat (-3 patience). Try something sharper.'
+    : bluffCaught ? 'He saw right through that bluff (-4 patience).'
     : v.approach === 'insult'
       ? (patienceDelta < 0 ? `Insulting them backfired. ${Math.abs(patienceDelta)} patience lost.` : 'Insulting them backfired. No patience left.')
       : v.reaction === 'annoyed'
@@ -98,6 +491,14 @@ export function negotiate(g, v) {
         : g.patience === 0 ? 'They are out of patience and ignoring requests. No time saved.'
         : g.saved >= 24 && v.reaction === 'cooperate' && v.approach !== 'other' ? 'They are already hurrying as much as they will. 24-second cap reached.'
         : 'No time saved. Watch the clues and change your approach.';
-  return { saved: benefit, patienceDelta, angryTriggered, repeated, bonus, note };
+  return { saved: benefit, patienceDelta, angryTriggered, repeated, bonus, weaknessHit, peeveHit, wit, vibe, note };
 }
-export function score(g) { return g.status === 'won' ? Math.round((90 - g.elapsed) * 10 + g.patience * 2) : 0; }
+export function score(g) {
+  if (g.status !== 'won') return 0;
+  return Math.round((100 - g.urgency) * 8 + g.patience * 3 + g.surgesCleared * 75 + g.propHits * 100 + (g.eventOutcome === 'solved' ? 120 : 0) + (g.emergency === 'poop' ? 150 : 0));
+}
+export function rankOf(g) {
+  if (g.status !== 'won') return 'F';
+  const s = score(g);
+  return s >= 1000 ? 'S' : s >= 750 ? 'A' : s >= 500 ? 'B' : 'C';
+}
